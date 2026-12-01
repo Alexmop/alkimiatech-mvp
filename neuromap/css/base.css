@@ -1,0 +1,16 @@
+/* ==================== RESET & BASE ==================== */
+/* Neuromap — Base styles: reset, body, global typography */
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: #050d21;
+  font-family: "Segoe UI", sans-serif;
+  color: white;
+}
