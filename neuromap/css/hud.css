@@ -1,5 +1,5 @@
 /* ==================== HUD / INTERFACE ==================== */
-/* Neuromap — HUD styles: info, layer-menu, clinical-panel, tooltip */
+/* Neuromap — HUD styles: info, layer-menu, clinical-panel, tooltip, buttons */
 
 /* ---------- Info (top-left corner) ---------- */
 #info {
@@ -93,26 +93,20 @@
   color: #aaa;
   font-size: 1.5rem;
 }
-.pdf-viewer {
+
+/* ---------- PDF Placeholder ---------- */
+.pdf-placeholder {
   flex-grow: 1;
   width: 100%;
   border-radius: 8px;
-  border: 1px solid #333;
-  background: white;
-}
-#open-panel-btn {
-  position: absolute;
-  top: 80px;
-  right: 20px;
-  z-index: 9;
-  background: #00ffff;
-  color: #000;
-  border: none;
-  padding: 10px 20px;
-  border-radius: 8px;
+  border: 1px dashed #333;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  color: #00ffff;
   font-weight: bold;
-  cursor: pointer;
-  box-shadow: 0 0 15px #00ffff;
 }
 
 /* ---------- EEG controls ---------- */
@@ -158,4 +152,42 @@
   margin: 0 0 4px 0;
   color: #00ffff;
   font-size: 1rem;
+}
+
+/* ---------- HUD Buttons ---------- */
+/* 1. Pause Button (Top) */
+#toggle-anim-btn {
+  position: absolute;
+  top: 80px;
+  right: 20px;
+  z-index: 9;
+  background: #0a1525;
+  color: #00ffff;
+  border: 1px solid #00ffff;
+  padding: 10px 20px;
+  border-radius: 8px;
+  font-weight: bold;
+  cursor: pointer;
+  transition: all 0.3s;
+}
+#toggle-anim-btn:hover {
+  background: #00ffff;
+  color: #000;
+  box-shadow: 0 0 15px #00ffff;
+}
+
+/* 2. Clinical Data Button (Bottom) */
+#open-panel-btn {
+  position: absolute;
+  top: 130px;
+  right: 20px;
+  z-index: 9;
+  background: #00ffff;
+  color: #000;
+  border: none;
+  padding: 10px 20px;
+  border-radius: 8px;
+  font-weight: bold;
+  cursor: pointer;
+  box-shadow: 0 0 15px #00ffff;
 }
