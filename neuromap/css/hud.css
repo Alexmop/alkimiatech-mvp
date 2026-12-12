@@ -4,7 +4,7 @@
 /* ---------- Info (top-left corner) ---------- */
 #info {
   position: absolute;
-  top: 20px;
+  bottom: 20px;
   left: 20px;
   z-index: 10;
   pointer-events: none;
@@ -155,12 +155,12 @@
 }
 
 /* ---------- HUD Buttons ---------- */
-/* 1. Pause Button (Top) */
+/* 1. Pause Button (Top Right) */
 #toggle-anim-btn {
   position: absolute;
-  top: 80px;
-  right: 20px;
-  z-index: 9;
+  top: 20px;
+  right: 170px; /* Se coloca al lado del botón Clinical Data */
+  z-index: 30;  /* Asegura que siempre esté visible por encima del panel */
   background: #0a1525;
   color: #00ffff;
   border: 1px solid #00ffff;
@@ -176,12 +176,12 @@
   box-shadow: 0 0 15px #00ffff;
 }
 
-/* 2. Clinical Data Button (Bottom) */
+/* 2. Clinical Data Button (Top Right) */
 #open-panel-btn {
   position: absolute;
-  top: 130px;
+  top: 20px;
   right: 20px;
-  z-index: 9;
+  z-index: 30;
   background: #00ffff;
   color: #000;
   border: none;
@@ -190,4 +190,28 @@
   font-weight: bold;
   cursor: pointer;
   box-shadow: 0 0 15px #00ffff;
+}
+
+
+/* ---------- Provenance Badges (Scientific Rigor) ---------- */
+.badge {
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 0.7rem;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  display: inline-block;
+}
+.badge.measured {
+  background: #44ff88; /* Green */
+  color: #000;
+}
+.badge.estimated {
+  background: #ffaa55; /* Orange */
+  color: #000;
+}
+.badge.simulated {
+  background: #ff4466; /* Red */
+  color: #fff;
 }

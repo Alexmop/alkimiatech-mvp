@@ -1,4 +1,5 @@
 // neuromap/js/main.js
+import { loadBrainModel } from "./scene/brain-gltf.js";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { brainRegions as regionsData } from "./data/brain_regions.js";
@@ -207,6 +208,14 @@ stem.position.set(0, -1.1, -0.2);
 stem.rotation.x = 0.2;
 brainGroup.add(stem);
 scene.add(brainGroup);
+      stem.position.set(0, -1.1, -0.2);
+      stem.rotation.x = 0.2;
+      brainGroup.add(stem);
+      scene.add(brainGroup);
+
+      // Load real Blender model
+      loadBrainModel(scene);
+
 
 // ==================== REGIONS ====================
 const regionNodes = [];
@@ -224,12 +233,13 @@ regionsData.forEach((region) => {
     region.pos.y * 0.9,
     region.pos.z * 1.3,
   );
-  regionMesh.userData = {
-    id: region.id,
-    name: region.name,
-    func: region.func,
-    originalColor: region.color,
-  };
+    regionMesh.userData = {
+      id: region.id,
+      name: region.name,
+      func: region.func,
+      originalColor: region.color,
+      provenance: region.provenance, // <-- ADD THIS LINE
+    };
   brainGroup.add(regionMesh);
   regionNodes.push(regionMesh);
 });
@@ -377,15 +387,17 @@ window.addEventListener("mousemove", (event) => {
   raycaster.params.Points.threshold = 0.1;
   const intersects = raycaster.intersectObjects(regionNodes);
 
-  if (intersects.length > 0) {
-    const hit = intersects[0].object;
-    ttName.innerText = hit.userData.name;
-    ttFunc.innerText = hit.userData.func;
-    tooltip.style.opacity = 1;
-    tooltip.style.left = event.clientX + 15 + "px";
-    tooltip.style.top = event.clientY + 15 + "px";
-  } else {
-    tooltip.style.opacity = 0;
+          if (intersects.length > 0) {
+          const hit = intersects[0].object;
+          ttName.innerText = hit.userData.name;
+          ttFunc.innerText = hit.userData.func;
+          
+          // Update provenance badge
+          const badge = document.getElementById("tt-provenance");
+          badge.innerText = hit.userData.provenance;
+          badge.className = "badge " + hit.userData.provenance.toLowerCase();
+
+          tooltip.style.opacity = 1;
   }
 });
 
