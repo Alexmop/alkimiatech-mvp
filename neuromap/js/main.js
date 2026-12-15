@@ -1,8 +1,9 @@
 // neuromap/js/main.js
-import { loadBrainModel } from "./scene/brain-gltf.js";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { brainRegions as regionsData } from "./data/brain_regions.js";
+import { loadBrainModel } from "./scene/brain-gltf.js";
+import { eegActivity } from "./data/eeg_simulation.js";
 
 // ==================== GLOBAL STATE ====================
 let eegState = "closed";
@@ -28,10 +29,8 @@ window.togglePanel = function () {
 window.toggleAnimation = function () {
   isAnimating = !isAnimating;
   const btn = document.getElementById("toggle-anim-btn");
-  if (isAnimating) {
-    btn.innerText = "Pause Animation ⏸";
-  } else {
-    btn.innerText = "Play Animation ▶";
+  if (btn) {
+    btn.innerText = isAnimating ? "Pause Animation ⏸" : "Play Animation ▶";
   }
 };
 
@@ -43,18 +42,20 @@ window.setLayer = function (layer) {
   document.getElementById("btn-" + layer).classList.add("active");
 
   regionNodes.forEach((node) => {
+    const baseScale = node.userData.baseScale || 1;
+
     if (layer === "alzheimer" && node.userData.id === "hippocampus") {
       node.material.color.setHex(0xff0000);
-      node.scale.set(2, 2, 2);
+      node.scale.set(baseScale * 1.8, baseScale * 1.8, baseScale * 1.8);
     } else if (
       layer === "parkinson" &&
       node.userData.id === "substantia_nigra"
     ) {
       node.material.color.setHex(0xffaa00);
-      node.scale.set(2, 2, 2);
+      node.scale.set(baseScale * 1.8, baseScale * 1.8, baseScale * 1.8);
     } else {
       node.material.color.setHex(node.userData.originalColor);
-      node.scale.set(1, 1, 1);
+      node.scale.set(baseScale, baseScale, baseScale);
     }
   });
 };
@@ -207,21 +208,18 @@ const stem = new THREE.Mesh(stemGeo, brainMaterial);
 stem.position.set(0, -1.1, -0.2);
 stem.rotation.x = 0.2;
 brainGroup.add(stem);
+
 scene.add(brainGroup);
-      stem.position.set(0, -1.1, -0.2);
-      stem.rotation.x = 0.2;
-      brainGroup.add(stem);
-      scene.add(brainGroup);
 
-      // Load real Blender model
-      loadBrainModel(scene);
-
+// Load real Blender model (fails gracefully if no .glb exists yet)
+loadBrainModel(scene);
 
 // ==================== REGIONS ====================
 const regionNodes = [];
 
 regionsData.forEach((region) => {
-  const regionGeo = new THREE.SphereGeometry(0.06, 16, 16);
+  // Smaller base sphere
+  const regionGeo = new THREE.SphereGeometry(0.045, 16, 16);
   const regionMat = new THREE.MeshBasicMaterial({
     color: region.color,
     transparent: true,
@@ -233,19 +231,30 @@ regionsData.forEach((region) => {
     region.pos.y * 0.9,
     region.pos.z * 1.3,
   );
-    regionMesh.userData = {
-      id: region.id,
-      name: region.name,
-      func: region.func,
-      originalColor: region.color,
-      provenance: region.provenance, // <-- ADD THIS LINE
-    };
+
+  const eegIntensity = eegActivity[region.id] || 0;
+  // Reduced scaling factor so spheres stay small
+  const baseScale = 1 + (eegIntensity / 100) * 0.8;
+
+  regionMesh.userData = {
+    id: region.id,
+    name: region.name,
+    func: region.func,
+    originalColor: region.color,
+    provenance: region.provenance,
+    eegIntensity: eegIntensity,
+    baseScale: baseScale,
+  };
+
+  regionMesh.scale.set(baseScale, baseScale, baseScale);
+  regionMat.opacity = 0.5 + (eegIntensity / 100) * 0.5;
+
   brainGroup.add(regionMesh);
   regionNodes.push(regionMesh);
 });
 
 // ==================== NEURONS & CONNECTIONS ====================
-const neuronCount = 1200;
+const neuronCount = 4000;
 const neuronPositions = [];
 const neuronColors = [];
 
@@ -255,18 +264,23 @@ for (let i = 0; i < neuronCount; i++) {
   const theta = 2 * Math.PI * u;
   const phi = Math.acos(2 * v - 1);
   const r = Math.cbrt(Math.random()) * 1.3;
+
   let x = r * Math.sin(phi) * Math.cos(theta);
   let y = r * Math.sin(phi) * Math.sin(theta) * 0.85;
   let z = r * Math.cos(phi) * 1.3;
+
   if (y < -0.5 && Math.random() > 0.5) {
     x = (Math.random() - 0.5) * 1.0;
     y = -0.6 - Math.random() * 0.5;
     z = -0.5 - Math.random() * 0.5;
   }
+
   neuronPositions.push(x, y, z);
+
   const colorType = Math.random();
   if (colorType > 0.85) neuronColors.push(0.0, 1.0, 1.0);
-  else if (colorType > 0.6) neuronColors.push(1.0, 0.4, 0.8);
+  else if (colorType > 0.6) neuronColors.push(0.8, 0.2, 1.0);
+  else if (colorType > 0.3) neuronColors.push(1.0, 0.8, 0.0);
   else neuronColors.push(1.0, 1.0, 1.0);
 }
 
@@ -286,14 +300,14 @@ ptCanvas.height = 32;
 const ptCtx = ptCanvas.getContext("2d");
 const ptGrad = ptCtx.createRadialGradient(16, 16, 0, 16, 16, 16);
 ptGrad.addColorStop(0, "rgba(255,255,255,1)");
-ptGrad.addColorStop(0.3, "rgba(255,255,255,0.6)");
+ptGrad.addColorStop(0.2, "rgba(255,255,255,0.8)");
 ptGrad.addColorStop(1, "rgba(0,0,0,0)");
 ptCtx.fillStyle = ptGrad;
 ptCtx.fillRect(0, 0, 32, 32);
 const pointTexture = new THREE.CanvasTexture(ptCanvas);
 
 const neuronMaterial = new THREE.PointsMaterial({
-  size: 0.08,
+  size: 0.06,
   map: pointTexture,
   vertexColors: true,
   transparent: true,
@@ -305,20 +319,36 @@ const neurons = new THREE.Points(neuronGeometry, neuronMaterial);
 brainGroup.add(neurons);
 
 const connectionPositions = [];
-for (let i = 0; i < 2500; i++) {
+for (let i = 0; i < 8000; i++) {
   const idx1 = Math.floor(Math.random() * (neuronPositions.length / 3)) * 3;
   const idx2 = Math.floor(Math.random() * (neuronPositions.length / 3)) * 3;
-  const x1 = neuronPositions[idx1], y1 = neuronPositions[idx1 + 1], z1 = neuronPositions[idx1 + 2];
-  const x2 = neuronPositions[idx2], y2 = neuronPositions[idx2 + 1], z2 = neuronPositions[idx2 + 2];
-  const dist = Math.sqrt(Math.pow(x2 - x1, 2) + Math.pow(y2 - y1, 2) + Math.pow(z2 - z1, 2));
-  if (dist < 0.4) connectionPositions.push(x1, y1, z1, x2, y2, z2);
+  const x1 = neuronPositions[idx1],
+    y1 = neuronPositions[idx1 + 1],
+    z1 = neuronPositions[idx1 + 2];
+  const x2 = neuronPositions[idx2],
+    y2 = neuronPositions[idx2 + 1],
+    z2 = neuronPositions[idx2 + 2];
+  const dist = Math.sqrt(
+    Math.pow(x2 - x1, 2) + Math.pow(y2 - y1, 2) + Math.pow(z2 - z1, 2),
+  );
+  if (dist < 0.6) connectionPositions.push(x1, y1, z1, x2, y2, z2);
 }
 const connectionGeometry = new THREE.BufferGeometry();
-connectionGeometry.setAttribute("position", new THREE.Float32BufferAttribute(connectionPositions, 3));
+connectionGeometry.setAttribute(
+  "position",
+  new THREE.Float32BufferAttribute(connectionPositions, 3),
+);
 const connectionMaterial = new THREE.LineBasicMaterial({
-  color: 0x00ffff, transparent: true, opacity: 0.15, blending: THREE.AdditiveBlending, depthWrite: false,
+  color: 0x00ffff,
+  transparent: true,
+  opacity: 0.08,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
 });
-const connections = new THREE.LineSegments(connectionGeometry, connectionMaterial);
+const connections = new THREE.LineSegments(
+  connectionGeometry,
+  connectionMaterial,
+);
 brainGroup.add(connections);
 
 // ==================== PULSES & SPARKLES ====================
@@ -328,30 +358,55 @@ const pulsePositions = new Float32Array(pulseCount * 3);
 const pulseColors = new Float32Array(pulseCount * 3);
 const pulsesData = [];
 const colorsPalette = [
-  new THREE.Color(0x00ffff), new THREE.Color(0x66ffaa), new THREE.Color(0xffdd44), new THREE.Color(0xff66aa),
+  new THREE.Color(0x00ffff),
+  new THREE.Color(0x66ffaa),
+  new THREE.Color(0xffdd44),
+  new THREE.Color(0xff66aa),
 ];
 
 for (let i = 0; i < pulseCount; i++) {
-  const lineIdx = Math.floor(Math.random() * (connectionPositions.length / 6)) * 6;
+  const lineIdx =
+    Math.floor(Math.random() * (connectionPositions.length / 6)) * 6;
   pulsesData.push({
-    start: new THREE.Vector3(connectionPositions[lineIdx], connectionPositions[lineIdx + 1], connectionPositions[lineIdx + 2]),
-    end: new THREE.Vector3(connectionPositions[lineIdx + 3], connectionPositions[lineIdx + 4], connectionPositions[lineIdx + 5]),
+    start: new THREE.Vector3(
+      connectionPositions[lineIdx],
+      connectionPositions[lineIdx + 1],
+      connectionPositions[lineIdx + 2],
+    ),
+    end: new THREE.Vector3(
+      connectionPositions[lineIdx + 3],
+      connectionPositions[lineIdx + 4],
+      connectionPositions[lineIdx + 5],
+    ),
     progress: Math.random(),
     speed: 0.01 + Math.random() * 0.02,
   });
   pulsePositions[i * 3] = pulsesData[i].start.x;
   pulsePositions[i * 3 + 1] = pulsesData[i].start.y;
   pulsePositions[i * 3 + 2] = pulsesData[i].start.z;
+
   const c = colorsPalette[Math.floor(Math.random() * colorsPalette.length)];
   pulseColors[i * 3] = c.r;
   pulseColors[i * 3 + 1] = c.g;
   pulseColors[i * 3 + 2] = c.b;
 }
 
-pulseGeometry.setAttribute("position", new THREE.BufferAttribute(pulsePositions, 3));
-pulseGeometry.setAttribute("color", new THREE.BufferAttribute(pulseColors, 3));
+pulseGeometry.setAttribute(
+  "position",
+  new THREE.BufferAttribute(pulsePositions, 3),
+);
+pulseGeometry.setAttribute(
+  "color",
+  new THREE.BufferAttribute(pulseColors, 3),
+);
 const pulseMaterial = new THREE.PointsMaterial({
-  size: 0.15, map: pointTexture, vertexColors: true, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false,
+  size: 0.15,
+  map: pointTexture,
+  vertexColors: true,
+  transparent: true,
+  opacity: 1,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
 });
 const pulses = new THREE.Points(pulseGeometry, pulseMaterial);
 brainGroup.add(pulses);
@@ -365,9 +420,18 @@ for (let i = 0; i < sparkleCount; i++) {
   sparklePositions[i * 3 + 1] = neuronPositions[idx + 1];
   sparklePositions[i * 3 + 2] = neuronPositions[idx + 2];
 }
-sparkleGeometry.setAttribute("position", new THREE.BufferAttribute(sparklePositions, 3));
+sparkleGeometry.setAttribute(
+  "position",
+  new THREE.BufferAttribute(sparklePositions, 3),
+);
 const sparkleMaterial = new THREE.PointsMaterial({
-  size: 0.2, color: 0xffffff, map: pointTexture, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false,
+  size: 0.2,
+  color: 0xffffff,
+  map: pointTexture,
+  transparent: true,
+  opacity: 1,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
 });
 const sparkles = new THREE.Points(sparkleGeometry, sparkleMaterial);
 brainGroup.add(sparkles);
@@ -383,25 +447,32 @@ window.addEventListener("mousemove", (event) => {
   const rect = renderer.domElement.getBoundingClientRect();
   mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
   raycaster.setFromCamera(mouse, camera);
   raycaster.params.Points.threshold = 0.1;
+
   const intersects = raycaster.intersectObjects(regionNodes);
 
-          if (intersects.length > 0) {
-          const hit = intersects[0].object;
-          ttName.innerText = hit.userData.name;
-          ttFunc.innerText = hit.userData.func;
-          
-          // Update provenance badge
-          const badge = document.getElementById("tt-provenance");
-          badge.innerText = hit.userData.provenance;
-          badge.className = "badge " + hit.userData.provenance.toLowerCase();
+  if (intersects.length > 0) {
+    const hit = intersects[0].object;
+    ttName.innerText = hit.userData.name;
+    ttFunc.innerText = hit.userData.func;
 
-          tooltip.style.opacity = 1;
+    const badge = document.getElementById("tt-provenance");
+    if (badge && hit.userData.provenance) {
+      badge.innerText = hit.userData.provenance;
+      badge.className = "badge " + hit.userData.provenance.toLowerCase();
+    }
+
+    tooltip.style.opacity = 1;
+    tooltip.style.left = event.clientX + 15 + "px";
+    tooltip.style.top = event.clientY + 15 + "px";
+  } else {
+    tooltip.style.opacity = 0;
   }
 });
 
-// ==================== ANIMATION LOOP ====================
+// ==================== ANIMATION ====================
 let time = 0;
 function animate() {
   requestAnimationFrame(animate);
@@ -414,15 +485,25 @@ function animate() {
       p.progress += p.speed;
       if (p.progress > 1) {
         p.progress = 0;
-        const lineIdx = Math.floor(Math.random() * (connectionPositions.length / 6)) * 6;
-        p.start.set(connectionPositions[lineIdx], connectionPositions[lineIdx + 1], connectionPositions[lineIdx + 2]);
-        p.end.set(connectionPositions[lineIdx + 3], connectionPositions[lineIdx + 4], connectionPositions[lineIdx + 5]);
+        const lineIdx =
+          Math.floor(Math.random() * (connectionPositions.length / 6)) * 6;
+        p.start.set(
+          connectionPositions[lineIdx],
+          connectionPositions[lineIdx + 1],
+          connectionPositions[lineIdx + 2],
+        );
+        p.end.set(
+          connectionPositions[lineIdx + 3],
+          connectionPositions[lineIdx + 4],
+          connectionPositions[lineIdx + 5],
+        );
       }
       positions[i * 3] = p.start.x + (p.end.x - p.start.x) * p.progress;
       positions[i * 3 + 1] = p.start.y + (p.end.y - p.start.y) * p.progress;
       positions[i * 3 + 2] = p.start.z + (p.end.z - p.start.z) * p.progress;
     }
     pulseGeometry.attributes.position.needsUpdate = true;
+
     sparkleMaterial.opacity = 0.5 + Math.sin(time * 3) * 0.5;
     stars.rotation.y += 0.0005;
     stars.rotation.x += 0.0002;
@@ -434,7 +515,9 @@ function animate() {
 
 function onWindowResize() {
   const panel = document.getElementById("clinical-panel");
-  const width = panel.classList.contains("open") ? window.innerWidth * 0.65 : window.innerWidth;
+  const width = panel.classList.contains("open")
+    ? window.innerWidth * 0.65
+    : window.innerWidth;
   camera.aspect = width / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(width, window.innerHeight);
