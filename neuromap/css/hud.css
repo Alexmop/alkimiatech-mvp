@@ -1,7 +1,7 @@
 /* ==================== HUD / INTERFACE ==================== */
 /* Neuromap — HUD styles: info, layer-menu, clinical-panel, tooltip, buttons */
 
-/* ---------- Info (top-left corner) ---------- */
+/* ---------- Info (bottom-left corner) ---------- */
 #info {
   position: absolute;
   bottom: 20px;
@@ -108,10 +108,18 @@
   color: #00ffff;
   font-weight: bold;
 }
+.pdf-viewer {
+  flex-grow: 1;
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid #333;
+  background: white;
+}
 
-/* ---------- EEG controls ---------- */
+/* ---------- EEG controls (2x2 grid on 4 buttons) ---------- */
 .eeg-controls {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 10px;
   background: rgba(5, 15, 25, 0.9);
@@ -119,7 +127,8 @@
   border-radius: 8px;
 }
 .eeg-btn {
-  flex: 1;
+  flex: 1 1 45%;
+  min-width: 45%;
   padding: 8px;
   background: #0a1525;
   color: #00ffff;
@@ -145,7 +154,7 @@
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.2s;
-  z-index: 20;
+  z-index: 50;
   font-size: 0.85rem;
 }
 #tooltip h3 {
@@ -154,13 +163,35 @@
   font-size: 1rem;
 }
 
-/* ---------- HUD Buttons ---------- */
-/* 1. Pause Button (Top Right) */
+/* ---------- Provenance Badges (Scientific Rigor) ---------- */
+.badge {
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 0.7rem;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  display: inline-block;
+}
+.badge.measured {
+  background: #44ff88;
+  color: #000;
+}
+.badge.estimated {
+  background: #ffaa55;
+  color: #000;
+}
+.badge.simulated {
+  background: #ff4466;
+  color: #fff;
+}
+
+/* ---------- HUD Buttons (top-right) ---------- */
 #toggle-anim-btn {
   position: absolute;
   top: 20px;
-  right: 170px; /* Se coloca al lado del botón Clinical Data */
-  z-index: 30;  /* Asegura que siempre esté visible por encima del panel */
+  right: 170px;
+  z-index: 30;
   background: #0a1525;
   color: #00ffff;
   border: 1px solid #00ffff;
@@ -175,8 +206,6 @@
   color: #000;
   box-shadow: 0 0 15px #00ffff;
 }
-
-/* 2. Clinical Data Button (Top Right) */
 #open-panel-btn {
   position: absolute;
   top: 20px;
@@ -190,28 +219,4 @@
   font-weight: bold;
   cursor: pointer;
   box-shadow: 0 0 15px #00ffff;
-}
-
-
-/* ---------- Provenance Badges (Scientific Rigor) ---------- */
-.badge {
-  padding: 3px 8px;
-  border-radius: 4px;
-  font-size: 0.7rem;
-  font-weight: bold;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  display: inline-block;
-}
-.badge.measured {
-  background: #44ff88; /* Green */
-  color: #000;
-}
-.badge.estimated {
-  background: #ffaa55; /* Orange */
-  color: #000;
-}
-.badge.simulated {
-  background: #ff4466; /* Red */
-  color: #fff;
 }

@@ -13,34 +13,43 @@
       <p>Multimodal Digital Twin</p>
     </div>
 
+    <!-- Layer Menu -->
     <div id="layer-menu">
       <button class="layer-btn active" id="btn-general" onclick="setLayer('general')">General</button>
       <button class="layer-btn" id="btn-alzheimer" onclick="setLayer('alzheimer')">Alzheimer</button>
       <button class="layer-btn" id="btn-parkinson" onclick="setLayer('parkinson')">Parkinson</button>
     </div>
 
-        <div id="tooltip">
+    <div id="tooltip">
       <h3 id="tt-name">Region</h3>
       <p id="tt-func" style="margin: 0 0 5px 0">Function</p>
-      <span id="tt-provenance" class="badge simulated">Simulated</span>
+      <span id="tt-provenance" class="badge estimated">Estimated</span>
     </div>
-    
-    <button id="open-panel-btn" onclick="togglePanel()">Clinical Data</button>
-    <button id="toggle-anim-btn" onclick="toggleAnimation()">Pause Animation ⏸</button>
 
+    <!-- HUD Buttons -->
+    <button id="toggle-anim-btn" onclick="toggleAnimation()">Pause Animation ⏸</button>
+    <button id="open-panel-btn" onclick="togglePanel()">Clinical Data</button>
+
+    <!-- Clinical Panel -->
     <div id="clinical-panel">
       <div class="panel-header">
         <h2>Clinical Data (EEG)</h2>
         <div class="close-btn" onclick="togglePanel()">×</div>
       </div>
+
       <div class="eeg-controls">
-        <button class="eeg-btn active" id="btn-closed" onclick="setEEGState('closed')">Eyes Closed</button>
-        <button class="eeg-btn" id="btn-open" onclick="setEEGState('open')">Eyes Open</button>
+        <button class="eeg-btn active" id="btn-closed" onclick="setEEGState('eyesClosed')">Eyes Closed</button>
+        <button class="eeg-btn" id="btn-open" onclick="setEEGState('eyesOpen')">Eyes Open</button>
+        <button class="eeg-btn" id="btn-hyper" onclick="setEEGState('hyperventilation')">Hyperventilation</button>
+        <button class="eeg-btn" id="btn-sleep" onclick="setEEGState('sleepN1N2')">Sleep N1-N2</button>
       </div>
-            <div class="pdf-placeholder">
+
+      <!-- PDF viewer placeholder. Replace with <embed> once PDF is in assets/pdfs/ -->
+      <div class="pdf-placeholder">
         <p>EEG PDF Viewer</p>
-        <p style="font-size: 0.8rem; color: #888;">(Sube el PDF a assets/pdfs/)</p>
+        <p style="font-size: 0.8rem; color: #888;">(Place EEG_2025-09-10.pdf in assets/pdfs/)</p>
       </div>
+    </div>
 
     <!-- Importmap for Three.js -->
     <script type="importmap">
@@ -51,8 +60,7 @@
         }
       }
     </script>
-    
-    <!-- Main Script -->
+
     <script type="module" src="js/main.js"></script>
   </body>
 </html>

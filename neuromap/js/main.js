@@ -3,21 +3,52 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { brainRegions as regionsData } from "./data/brain_regions.js";
 import { loadBrainModel } from "./scene/brain-gltf.js";
-import { eegActivity } from "./data/eeg_simulation.js";
+import { eegStudies } from "./data/eeg_clinical.js";
+
+const ACTIVE_STUDY = eegStudies.study_2026;
 
 // ==================== GLOBAL STATE ====================
-let eegState = "closed";
+let eegState = "eyesClosed";
 let isAnimating = true;
 let currentLayer = "general";
+
+function getProvenanceForNode(node) {
+  if (currentLayer === "alzheimer" && node.userData.id === "hippocampus") {
+    return "Simulated";
+  }
+  if (currentLayer === "parkinson" && node.userData.id === "substantia_nigra") {
+    return "Simulated";
+  }
+  return ACTIVE_STUDY.provenance || "Estimated";
+}
+
+function applyEEGState(stateKey) {
+  const stateData = ACTIVE_STUDY.states[stateKey];
+  if (!stateData) return;
+  regionNodes.forEach((node) => {
+    const intensity = stateData.regions[node.userData.id] ?? 20;
+    const baseScale = 1 + (intensity / 100) * 0.8;
+    node.userData.eegIntensity = intensity;
+    node.userData.baseScale = baseScale;
+    node.scale.set(baseScale, baseScale, baseScale);
+    node.material.opacity = 0.5 + (intensity / 100) * 0.5;
+  });
+}
 
 window.setEEGState = function (state) {
   eegState = state;
   document
-    .getElementById("btn-closed")
-    .classList.toggle("active", state === "closed");
-  document
-    .getElementById("btn-open")
-    .classList.toggle("active", state === "open");
+    .querySelectorAll(".eeg-btn")
+    .forEach((btn) => btn.classList.remove("active"));
+  const map = {
+    eyesClosed: "btn-closed",
+    eyesOpen: "btn-open",
+    hyperventilation: "btn-hyper",
+    sleepN1N2: "btn-sleep",
+  };
+  const activeBtn = document.getElementById(map[state]);
+  if (activeBtn) activeBtn.classList.add("active");
+  applyEEGState(state);
 };
 
 window.togglePanel = function () {
@@ -39,11 +70,11 @@ window.setLayer = function (layer) {
   document
     .querySelectorAll(".layer-btn")
     .forEach((btn) => btn.classList.remove("active"));
-  document.getElementById("btn-" + layer).classList.add("active");
+  const layerBtn = document.getElementById("btn-" + layer);
+  if (layerBtn) layerBtn.classList.add("active");
 
   regionNodes.forEach((node) => {
     const baseScale = node.userData.baseScale || 1;
-
     if (layer === "alzheimer" && node.userData.id === "hippocampus") {
       node.material.color.setHex(0xff0000);
       node.scale.set(baseScale * 1.8, baseScale * 1.8, baseScale * 1.8);
@@ -211,14 +242,13 @@ brainGroup.add(stem);
 
 scene.add(brainGroup);
 
-// Load real Blender model (fails gracefully if no .glb exists yet)
+// Load real Blender model if present
 loadBrainModel(scene);
 
 // ==================== REGIONS ====================
 const regionNodes = [];
 
 regionsData.forEach((region) => {
-  // Smaller base sphere
   const regionGeo = new THREE.SphereGeometry(0.045, 16, 16);
   const regionMat = new THREE.MeshBasicMaterial({
     color: region.color,
@@ -232,26 +262,22 @@ regionsData.forEach((region) => {
     region.pos.z * 1.3,
   );
 
-  const eegIntensity = eegActivity[region.id] || 0;
-  // Reduced scaling factor so spheres stay small
-  const baseScale = 1 + (eegIntensity / 100) * 0.8;
-
   regionMesh.userData = {
     id: region.id,
     name: region.name,
     func: region.func,
     originalColor: region.color,
-    provenance: region.provenance,
-    eegIntensity: eegIntensity,
-    baseScale: baseScale,
+    provenance: ACTIVE_STUDY.provenance || "Estimated",
+    eegIntensity: 20,
+    baseScale: 1,
   };
-
-  regionMesh.scale.set(baseScale, baseScale, baseScale);
-  regionMat.opacity = 0.5 + (eegIntensity / 100) * 0.5;
 
   brainGroup.add(regionMesh);
   regionNodes.push(regionMesh);
 });
+
+// Apply initial EEG state (eyes closed)
+applyEEGState(eegState);
 
 // ==================== NEURONS & CONNECTIONS ====================
 const neuronCount = 4000;
@@ -459,9 +485,10 @@ window.addEventListener("mousemove", (event) => {
     ttFunc.innerText = hit.userData.func;
 
     const badge = document.getElementById("tt-provenance");
-    if (badge && hit.userData.provenance) {
-      badge.innerText = hit.userData.provenance;
-      badge.className = "badge " + hit.userData.provenance.toLowerCase();
+    if (badge) {
+      const prov = getProvenanceForNode(hit);
+      badge.innerText = prov;
+      badge.className = "badge " + prov.toLowerCase();
     }
 
     tooltip.style.opacity = 1;
