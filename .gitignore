@@ -46,3 +46,8 @@ app.*.map.json
 
 # Android / Flutter build artifacts
 android/build/
+# Proprietary Cadwell models (local test only, do not publish)
+neuromap/models/cadwell/
+*.ezdata
+*.ezevents
+*.ezdataindex

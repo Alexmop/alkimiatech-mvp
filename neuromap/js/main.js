@@ -152,17 +152,25 @@ const starMaterial = new THREE.PointsMaterial({
 const stars = new THREE.Points(starGeometry, starMaterial);
 scene.add(stars);
 
-// ==================== LIGHTS ====================
-scene.add(new THREE.AmbientLight(0x404060));
-const pointLight = new THREE.PointLight(0x00ffff, 2, 20);
+// ==================== LIGHTS (stronger for anatomical OBJ) ====================
+scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x1a0b2e, 1.3));
+scene.add(new THREE.AmbientLight(0x667799, 1.0));
+
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.8);
+dirLight.position.set(4, 6, 5);
+scene.add(dirLight);
+
+const pointLight = new THREE.PointLight(0x00ffff, 2.5, 25);
 pointLight.position.set(3, 3, 3);
 scene.add(pointLight);
-const pointLight2 = new THREE.PointLight(0x4466ff, 2, 20);
+
+const pointLight2 = new THREE.PointLight(0x7a44ff, 2.5, 25);
 pointLight2.position.set(-3, -2, 3);
 scene.add(pointLight2);
 
 // ==================== PROCEDURAL BRAIN ====================
 const brainGroup = new THREE.Group();
+const proceduralBrainParts = [];
 
 const brainMaterial = new THREE.MeshPhongMaterial({
   color: 0xb388ff,
@@ -206,8 +214,10 @@ function createHemisphere(sign) {
   hemisphere.position.x = sign * 0.15;
   return hemisphere;
 }
-brainGroup.add(createHemisphere(-1));
-brainGroup.add(createHemisphere(1));
+const hemiLeft = createHemisphere(-1);
+const hemiRight = createHemisphere(1);
+brainGroup.add(hemiLeft, hemiRight);
+proceduralBrainParts.push(hemiLeft, hemiRight);
 
 const cbGeo = new THREE.SphereGeometry(0.65, 64, 64);
 const cbPositions = cbGeo.attributes.position;
@@ -224,6 +234,7 @@ const cerebellum = new THREE.Mesh(cbGeo, brainMaterial);
 cerebellum.scale.set(1.4, 0.6, 0.9);
 cerebellum.position.set(0, -0.7, -0.8);
 brainGroup.add(cerebellum);
+proceduralBrainParts.push(cerebellum);
 
 const stemGeo = new THREE.CylinderGeometry(0.12, 0.22, 1.0, 32, 10);
 const stemPositions = stemGeo.attributes.position;
@@ -239,11 +250,14 @@ const stem = new THREE.Mesh(stemGeo, brainMaterial);
 stem.position.set(0, -1.1, -0.2);
 stem.rotation.x = 0.2;
 brainGroup.add(stem);
+proceduralBrainParts.push(stem);
 
 scene.add(brainGroup);
 
-// Load real Blender model if present
-loadBrainModel(scene);
+// Load real model (GLB first, then local Cadwell OBJ)
+loadBrainModel(brainGroup, () => {
+  proceduralBrainParts.forEach((part) => (part.visible = false));
+});
 
 // ==================== REGIONS ====================
 const regionNodes = [];
@@ -276,7 +290,6 @@ regionsData.forEach((region) => {
   regionNodes.push(regionMesh);
 });
 
-// Apply initial EEG state (eyes closed)
 applyEEGState(eegState);
 
 // ==================== NEURONS & CONNECTIONS ====================
