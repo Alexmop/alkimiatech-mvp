@@ -54,7 +54,7 @@ function applyEEGState(stateKey) {
     const baseScale = 1 + (intensity / 100) * 0.75;
     node.userData.eegIntensity = intensity;
     node.userData.baseScale = baseScale;
-    if (materializeElapsed >= 4.4) {
+    if (!materializeRunning || materializeElapsed >= MATERIALIZE_TOTAL - 0.3) {
       node.scale.set(baseScale, baseScale, baseScale);
     }
     node.material.opacity = 0.55 + (intensity / 100) * 0.45;
@@ -157,7 +157,6 @@ const camera = new THREE.PerspectiveCamera(
   0.1,
   1000,
 );
-// 3/4 lateral anatomical view so brain profile, cerebellum and brainstem are visible
 camera.position.set(3.6, 0.85, 2.7);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -284,20 +283,19 @@ const brainFragmentShader = `
     float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.3);
     float diff = 0.55 + 0.45 * max(dot(N, normalize(vec3(0.45, 0.75, 0.5))), 0.0);
 
-    // Purple holographic palette: deep indigo sulci -> violet gyri -> lavender crests
-    vec3 deepSulcus = vec3(0.08, 0.03, 0.24);
-    vec3 midViolet = vec3(0.42, 0.24, 0.92);
-    vec3 brightCrest = vec3(0.78, 0.62, 1.0);
+    // Saturated purple holographic palette
+    vec3 deepSulcus = vec3(0.10, 0.02, 0.30);
+    vec3 midViolet = vec3(0.50, 0.18, 0.98);
+    vec3 brightCrest = vec3(0.85, 0.62, 1.0);
 
     float crest = smoothstep(0.22, 0.82, vFold);
     vec3 base = mix(deepSulcus, midViolet, crest);
     base = mix(base, brightCrest, smoothstep(0.62, 0.96, vFold) * 0.65);
 
     vec3 color = base * diff;
-    // Cyan/violet holographic Fresnel rim
-    color += vec3(0.15, 0.78, 1.0) * fresnel * 0.55;
+    color += vec3(0.15, 0.78, 1.0) * fresnel * 0.40;
+    color += vec3(0.65, 0.30, 1.0) * fresnel * 0.32;
 
-    // Organic dissolve / materialization pattern
     float n = fbm(vLocalPos * 2.2 + vec3(0.0, uTime * 0.12, 0.0));
     float threshold = uMaterialize * 1.16 - 0.08;
 
@@ -305,12 +303,12 @@ const brainFragmentShader = `
       discard;
     }
 
-    // Luminous frontier edge only during materialization (fades out completely at end)
     float edgeFade = 1.0 - smoothstep(0.85, 0.995, uMaterialize);
     float edge = (1.0 - smoothstep(threshold, threshold + 0.10, n)) * edgeFade;
-    color += vec3(0.25, 0.90, 1.0) * edge * 1.9;
+    color += vec3(0.30, 0.55, 1.0) * edge * 1.9;
 
-    float alpha = (0.26 + 0.36 * fresnel) * uOpacityScale * smoothstep(0.0, 0.22, uMaterialize);
+    // Lower alpha for more translucent hologram
+    float alpha = (0.18 + 0.30 * fresnel) * uOpacityScale * smoothstep(0.0, 0.22, uMaterialize);
     gl_FragColor = vec4(color, alpha);
   }
 `;
@@ -331,14 +329,14 @@ function createBrainHologramMaterial(opacityScale = 1.0) {
 }
 
 const brainShellMat = createBrainHologramMaterial(1.0);
-const cerebellumMat = createBrainHologramMaterial(1.08);
-const brainstemMat = createBrainHologramMaterial(1.05);
+const cerebellumMat = createBrainHologramMaterial(1.05);
+const brainstemMat = createBrainHologramMaterial(1.02);
 
 // ==================== BRAIN GROUP ====================
 const brainGroup = new THREE.Group();
 const proceduralBrainParts = [];
 
-// ==================== ANATOMICAL HUMAN BRAIN (per reference diagram) ====================
+// ==================== ANATOMICAL HUMAN BRAIN ====================
 function createAnatomicalHumanBrain() {
   const geometry = new THREE.SphereGeometry(1.3, 180, 136);
   const positions = geometry.attributes.position;
@@ -351,30 +349,25 @@ function createAnatomicalHumanBrain() {
     const ny = v.y / 1.3;
     const nz = v.z / 1.3;
 
-    // Base proportions: frontal +Z, occipital -Z, superior +Y
     let x = nx * 0.86;
     let y = ny * 0.86;
     let z = nz * 1.24;
 
-    // 1) Parietal dome (higher on top mid-back)
     const dome = Math.exp(-Math.pow((nz + 0.08) * 1.9, 2));
     if (ny > 0) {
       y += 0.08 * dome * smoothstep(0.0, 0.85, ny);
     }
 
-    // 2) Frontal rounding and slight inferior orbital slope
     const frontal = smoothstep(0.05, 1.0, nz);
     if (ny < -0.15) {
       y += 0.08 * frontal * smoothstep(-0.15, -0.75, ny);
     }
     x *= 1.0 - 0.08 * frontal;
 
-    // 3) Occipital taper posteriorly (-Z)
     const occipital = smoothstep(-0.18, -1.0, nz);
     x *= 1.0 - 0.16 * occipital;
     y *= 1.0 - 0.12 * occipital;
 
-    // 4) Temporal lobe bulge (lateral-inferior, mid-anterior)
     const tempY = smoothstep(0.08, -0.78, ny);
     const tempZ = Math.exp(-Math.pow((nz - 0.12) * 1.9, 2));
     const tempLat = smoothstep(0.12, 0.82, Math.abs(nx));
@@ -382,55 +375,33 @@ function createAnatomicalHumanBrain() {
     x += Math.sign(nx || 1) * 0.17 * temporal;
     y -= 0.11 * temporal;
 
-    // 5) Suboccipital notch & lift so cerebellum tucks underneath occipital
     if (ny < -0.1) {
       const backLift =
         smoothstep(-0.25, -0.85, nz) * smoothstep(-0.1, -0.75, ny);
       y += 0.22 * backLift;
     }
 
-    // 6) Flatten skull base anterior and middle (horizontal inferior floor)
     const floorY =
       -0.52 + 0.09 * Math.max(0, nz) + 0.22 * smoothstep(-0.3, -0.82, nz);
     if (y < floorY) {
       y = floorY + (y - floorY) * 0.16;
     }
 
-    // 7) Longitudinal fissure (deep midline cleft on top)
     const fissure =
       Math.exp(-Math.pow(x / 0.075, 2)) * smoothstep(-0.12, 0.35, ny);
     y -= 0.14 * fissure;
     z -= 0.02 * fissure;
 
-    // 8) Sylvian fissure (lateral groove between frontal/parietal and temporal)
     const lateralMask = smoothstep(0.28, 0.72, Math.abs(nx));
-    const dSylvian = distToSegment2D(
-      z,
-      y,
-      0.28,
-      -0.18,
-      -0.12,
-      0.14,
-    );
-    const sylvian =
-      lateralMask * Math.exp(-Math.pow(dSylvian / 0.075, 2));
+    const dSylvian = distToSegment2D(z, y, 0.28, -0.18, -0.12, 0.14);
+    const sylvian = lateralMask * Math.exp(-Math.pow(dSylvian / 0.075, 2));
     x -= Math.sign(nx || 1) * 0.13 * sylvian;
     y += 0.025 * sylvian;
 
-    // 9) Central sulcus (subtle groove between frontal and parietal)
-    const dCentral = distToSegment2D(
-      z,
-      y,
-      0.02,
-      0.76,
-      -0.14,
-      0.08,
-    );
-    const central =
-      lateralMask * Math.exp(-Math.pow(dCentral / 0.055, 2));
+    const dCentral = distToSegment2D(z, y, 0.02, 0.76, -0.14, 0.08);
+    const central = lateralMask * Math.exp(-Math.pow(dCentral / 0.055, 2));
     x -= Math.sign(nx || 1) * 0.055 * central;
 
-    // 10) Cortical folding: rounded gyri and narrow sulci
     const f1 =
       Math.sin(nx * 11.0 + ny * 7.5 + nz * 3.2) *
       Math.cos(nz * 9.5 - nx * 4.8 + ny * 2.5);
@@ -441,10 +412,7 @@ function createAnatomicalHumanBrain() {
     const rawFold = 0.5 + 0.5 * (0.55 * f1 + 0.30 * f2 + 0.15 * f3);
     const sulcusGroove = Math.pow(1.0 - rawFold, 2.0);
 
-    let disp =
-      (rawFold - 0.5) * 0.038 -
-      sulcusGroove * 0.042;
-    // Attenuate inside fissures and midline for clean anatomy
+    let disp = (rawFold - 0.5) * 0.038 - sulcusGroove * 0.042;
     disp *= 1.0 - 0.45 * sylvian - 0.35 * central - 0.5 * fissure;
 
     const len = Math.sqrt(x * x + y * y + z * z) || 1;
@@ -454,7 +422,6 @@ function createAnatomicalHumanBrain() {
 
     positions.setXYZ(i, x, y, z);
 
-    // Fold value for shader coloring (dark sulci, bright gyri)
     const foldVal = Math.max(
       0,
       Math.min(1, rawFold - 0.45 * sylvian - 0.35 * fissure),
@@ -465,15 +432,14 @@ function createAnatomicalHumanBrain() {
   geometry.setAttribute("aFold", new THREE.BufferAttribute(folds, 1));
   geometry.computeVertexNormals();
 
-  const mesh = new THREE.Mesh(geometry, brainShellMat);
-  return mesh;
+  return new THREE.Mesh(geometry, brainShellMat);
 }
 
 const unifiedBrain = createAnatomicalHumanBrain();
 brainGroup.add(unifiedBrain);
 proceduralBrainParts.push(unifiedBrain);
 
-// ==================== ANATOMICAL CEREBELLUM (tucked under occipital, horizontal folia) ====================
+// ==================== SMALLER ANATOMICAL CEREBELLUM ====================
 function createAnatomicalCerebellum() {
   const geometry = new THREE.SphereGeometry(1, 112, 84);
   const positions = geometry.attributes.position;
@@ -486,24 +452,22 @@ function createAnatomicalCerebellum() {
     const ny = v.y;
     const nz = v.z;
 
-    // Proportionate cerebellum: wide, vertically flatter, moderately deep
-    let x = nx * 0.56;
-    let y = ny * 0.30;
-    let z = nz * 0.42;
+    // Reduced cerebellum proportions (0.40 x 0.21 x 0.31)
+    let x = nx * 0.40;
+    let y = ny * 0.21;
+    let z = nz * 0.31;
 
-    // Central vermis notch on superior/posterior midline
     const vermis =
       Math.exp(-Math.pow(nx * 4.5, 2)) * smoothstep(-0.35, 0.85, ny);
-    y -= 0.045 * vermis;
-    z -= 0.03 * vermis;
+    y -= 0.032 * vermis;
+    z -= 0.022 * vermis;
 
-    // Prominent horizontal folia (leaf-like striations)
     const foliaPhase = ny * 52.0 + Math.sin(nz * 5.0) * 0.55;
     const folia = 0.5 + 0.5 * Math.sin(foliaPhase);
     const ridge = smoothstep(0.22, 0.85, folia);
     const groove = Math.pow(1.0 - ridge, 2.0);
 
-    const disp = (ridge - 0.5) * 0.022 - groove * 0.018;
+    const disp = (ridge - 0.5) * 0.016 - groove * 0.013;
     x += nx * disp * 0.55;
     y += ny * disp * 1.35;
     z += nz * disp * 0.55;
@@ -516,8 +480,7 @@ function createAnatomicalCerebellum() {
   geometry.computeVertexNormals();
 
   const mesh = new THREE.Mesh(geometry, cerebellumMat);
-  // Tucked snugly under occipital lobe and behind brainstem
-  mesh.position.set(0, -0.44, -0.86);
+  mesh.position.set(0, -0.40, -0.84);
   mesh.rotation.x = 0.10;
   return mesh;
 }
@@ -526,14 +489,14 @@ const cerebellum = createAnatomicalCerebellum();
 brainGroup.add(cerebellum);
 proceduralBrainParts.push(cerebellum);
 
-// ==================== ANATOMICAL BRAINSTEM (curved pons + medulla) ====================
+// ==================== ANATOMICAL BRAINSTEM ====================
 function createAnatomicalBrainstem() {
   const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, -0.36, -0.26), // midbrain
-    new THREE.Vector3(0, -0.50, -0.16), // pons bulge anteriorly
-    new THREE.Vector3(0, -0.66, -0.20), // lower pons
-    new THREE.Vector3(0, -0.82, -0.27), // medulla
-    new THREE.Vector3(0, -0.95, -0.32), // lower medulla / spinal junction
+    new THREE.Vector3(0, -0.36, -0.26),
+    new THREE.Vector3(0, -0.50, -0.16),
+    new THREE.Vector3(0, -0.66, -0.20),
+    new THREE.Vector3(0, -0.82, -0.27),
+    new THREE.Vector3(0, -0.95, -0.32),
   ]);
 
   const tubularSegments = 48;
@@ -543,7 +506,6 @@ function createAnatomicalBrainstem() {
   const positions = [];
   const folds = [];
   const indices = [];
-
   const p = new THREE.Vector3();
   const n = new THREE.Vector3();
   const b = new THREE.Vector3();
@@ -551,11 +513,9 @@ function createAnatomicalBrainstem() {
   for (let i = 0; i <= tubularSegments; i++) {
     const t = i / tubularSegments;
     curve.getPointAt(t, p);
-
     n.copy(frames.normals[i]);
     b.copy(frames.binormals[i]);
 
-    // Radius profile: midbrain -> pons bulge -> medulla taper
     const baseR = 0.105 * (1.0 - 0.42 * t);
     const ponsBulge = 0.075 * Math.exp(-Math.pow((t - 0.36) / 0.18, 2));
     const r = baseR + ponsBulge;
@@ -565,17 +525,16 @@ function createAnatomicalBrainstem() {
       const cosT = Math.cos(theta);
       const sinT = Math.sin(theta);
 
-      // Slight ventral/pyramidal grooves
-      const groove = 1.0 + 0.055 * Math.cos(theta * 3.0) * smoothstep(0.2, 0.9, t);
+      const groove =
+        1.0 + 0.055 * Math.cos(theta * 3.0) * smoothstep(0.2, 0.9, t);
       const localR = r * groove;
 
-      const vx = p.x + cosT * n.x * localR + sinT * b.x * localR;
-      const vy = p.y + cosT * n.y * localR + sinT * b.y * localR;
-      const vz = p.z + cosT * n.z * localR + sinT * b.z * localR;
+      positions.push(
+        p.x + cosT * n.x * localR + sinT * b.x * localR,
+        p.y + cosT * n.y * localR + sinT * b.y * localR,
+        p.z + cosT * n.z * localR + sinT * b.z * localR,
+      );
 
-      positions.push(vx, vy, vz);
-
-      // Brighter on ventral pons/olives, darker in grooves
       const ventral = 0.5 + 0.5 * Math.sin(theta);
       const ponsMask = Math.exp(-Math.pow((t - 0.38) / 0.22, 2));
       folds.push(0.35 + 0.45 * ventral * (0.4 + 0.6 * ponsMask));
@@ -601,8 +560,7 @@ function createAnatomicalBrainstem() {
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
 
-  const mesh = new THREE.Mesh(geometry, brainstemMat);
-  return mesh;
+  return new THREE.Mesh(geometry, brainstemMat);
 }
 
 const brainstem = createAnatomicalBrainstem();
@@ -611,7 +569,6 @@ proceduralBrainParts.push(brainstem);
 
 scene.add(brainGroup);
 
-// Future full-brain GLB support
 loadBrainModel(brainGroup, () => {
   proceduralBrainParts.forEach((part) => (part.visible = false));
 });
@@ -646,7 +603,7 @@ regionsData.forEach((region) => {
 
 applyEEGState(eegState);
 
-// ==================== CONNECTOME POINT CLOUD ====================
+// ==================== CONNECTOME ====================
 function brainPoint(rMin, rMax) {
   const u = Math.random();
   const v = Math.random();
@@ -659,10 +616,9 @@ function brainPoint(rMin, rMax) {
 
   if (y < -0.44) {
     if (z < -0.55 && Math.random() > 0.25) {
-      // Some points inside cerebellum zone
-      x = (Math.random() - 0.5) * 0.95;
-      y = -0.42 - Math.random() * 0.28;
-      z = -0.76 - Math.random() * 0.32;
+      x = (Math.random() - 0.5) * 0.85;
+      y = -0.40 - Math.random() * 0.22;
+      z = -0.74 - Math.random() * 0.28;
     } else {
       y = -0.42 + Math.random() * 0.05;
     }
@@ -679,10 +635,10 @@ function clampInsideBrain(p) {
 }
 
 const fiberPalette = [
-  new THREE.Color(0xff3db2), // magenta
-  new THREE.Color(0x00e5ff), // cyan
-  new THREE.Color(0x8a5cff), // violet
-  new THREE.Color(0x4dff9e), // green
+  new THREE.Color(0xff3db2),
+  new THREE.Color(0x00e5ff),
+  new THREE.Color(0x8a5cff),
+  new THREE.Color(0x4dff9e),
 ];
 
 const neuronCount = 1300;
@@ -723,7 +679,6 @@ const neuronMaterial = new THREE.PointsMaterial({
 const neurons = new THREE.Points(neuronGeometry, neuronMaterial);
 brainGroup.add(neurons);
 
-// ==================== FIBER GROUPS (progressive growth during materialization) ====================
 const fiberGroups = [];
 const fiberSegmentsMeta = [];
 
@@ -768,7 +723,7 @@ createFiberGroup(0x00e5ff, 420, 0.44, 0.11);
 createFiberGroup(0x8a5cff, 360, 0.48, 0.10);
 createFiberGroup(0x4dff9e, 260, 0.38, 0.08);
 
-// ==================== SUBTLE CORTICAL CONTOUR ====================
+// ==================== CORTICAL CONTOUR ====================
 const shellNodeCount = 360;
 const shellNodes = [];
 for (let i = 0; i < shellNodeCount; i++) {
@@ -823,7 +778,7 @@ const shellMat = new THREE.LineBasicMaterial({
 const shellLines = new THREE.LineSegments(shellGeo, shellMat);
 brainGroup.add(shellLines);
 
-// ==================== ANIMATED PULSES ALONG FIBERS ====================
+// ==================== ANIMATED PULSES & SPARKLES ====================
 const pulseCount = 120;
 const pulseGeometry = new THREE.BufferGeometry();
 const pulsePositions = new Float32Array(pulseCount * 3);
@@ -877,7 +832,6 @@ const pulseMaterial = new THREE.PointsMaterial({
 const pulses = new THREE.Points(pulseGeometry, pulseMaterial);
 brainGroup.add(pulses);
 
-// ==================== TWINKLING SPARKLES ====================
 const sparkleCount = 90;
 const sparklePositions = new Float32Array(sparkleCount * 3);
 for (let i = 0; i < sparkleCount; i++) {
@@ -903,7 +857,7 @@ const sparkleMaterial = new THREE.PointsMaterial({
 const sparkles = new THREE.Points(sparkleGeometry, sparkleMaterial);
 brainGroup.add(sparkles);
 
-// ==================== MATERIALIZATION ENERGY CLOUD ====================
+// ==================== MATERIALIZATION CLOUD ====================
 const cloudCount = 1700;
 const cloudPositions = new Float32Array(cloudCount * 3);
 const cloudColors = new Float32Array(cloudCount * 3);
@@ -974,7 +928,7 @@ window.addEventListener("mousemove", (event) => {
 
   const intersects = raycaster.intersectObjects(regionNodes);
 
-  if (intersects.length > 0 && materializeElapsed > 3.8) {
+  if (intersects.length > 0 && materializeElapsed > 3.6) {
     const hit = intersects[0].object;
     ttName.innerText = hit.userData.name;
     ttFunc.innerText = hit.userData.func;
@@ -1006,22 +960,7 @@ function updateMaterialization(dt) {
     }
   }
 
-  // Phase 1: purple shell materializes (0 -> 2.4s)
-  const tShell = smoothstep(0.15, 2.4, materializeElapsed);
-  brainShellMat.uniforms.uMaterialize.value = tShell;
-  cerebellumMat.uniforms.uMaterialize.value = smoothstep(
-    0.35,
-    2.6,
-    materializeElapsed,
-  );
-  brainstemMat.uniforms.uMaterialize.value = smoothstep(
-    0.45,
-    2.7,
-    materializeElapsed,
-  );
-  brainGroup.scale.setScalar(0.96 + 0.04 * tShell);
-
-  // Converging energy cloud
+  // Converging energy cloud (0 -> 2.9s)
   if (materializeElapsed < 2.9) {
     const cloudProgress = smoothstep(0.0, 2.4, materializeElapsed);
     const arr = cloudGeometry.attributes.position.array;
@@ -1047,31 +986,46 @@ function updateMaterialization(dt) {
     materializeCloud.visible = false;
   }
 
-  // Phase 2: neurons + fibers grow progressively (1.0s -> 4.2s)
-  const tConnect = smoothstep(1.0, 4.2, materializeElapsed);
-  neuronMaterial.opacity = 0.9 * smoothstep(1.0, 2.9, materializeElapsed);
+  // PHASE 1: Neurons and connections FIRST (0.3s -> 2.6s)
+  const tConnect = smoothstep(0.3, 2.6, materializeElapsed);
+  neuronMaterial.opacity = 0.9 * smoothstep(0.3, 1.6, materializeElapsed);
   neuronMaterial.size = 0.03 + 0.025 * tConnect;
 
   fiberGroups.forEach((fg) => {
-    fg.mat.opacity = fg.baseOpacity * Math.min(1, tConnect * 1.5);
+    fg.mat.opacity = fg.baseOpacity * Math.min(1, tConnect * 1.6);
     fg.geo.setDrawRange(0, Math.floor(fg.totalVerts * tConnect));
   });
 
-  shellMat.opacity = 0.11 * smoothstep(1.4, 3.6, materializeElapsed);
+  shellMat.opacity = 0.11 * smoothstep(0.8, 2.4, materializeElapsed);
   shellGeo.setDrawRange(
     0,
     Math.floor(
-      (shellSegments.length / 3) * smoothstep(1.4, 3.8, materializeElapsed),
+      (shellSegments.length / 3) * smoothstep(0.8, 2.6, materializeElapsed),
     ),
   );
 
-  pulseMaterial.opacity = smoothstep(2.6, 3.8, materializeElapsed);
+  pulseMaterial.opacity = smoothstep(1.8, 3.0, materializeElapsed);
   sparkleMaterial.opacity =
-    smoothstep(2.6, 3.8, materializeElapsed) *
+    smoothstep(1.8, 3.0, materializeElapsed) *
     (0.55 + 0.45 * Math.sin(globalTime * 4.0));
 
-  // Phase 3: regions appear (3.8s -> 5.4s)
-  const tRegions = smoothstep(3.8, 5.4, materializeElapsed);
+  // PHASE 2: Purple cortex materializes AROUND connectome (1.8s -> 4.0s)
+  const tShell = smoothstep(1.8, 4.0, materializeElapsed);
+  brainShellMat.uniforms.uMaterialize.value = tShell;
+  cerebellumMat.uniforms.uMaterialize.value = smoothstep(
+    2.0,
+    4.1,
+    materializeElapsed,
+  );
+  brainstemMat.uniforms.uMaterialize.value = smoothstep(
+    2.1,
+    4.2,
+    materializeElapsed,
+  );
+  brainGroup.scale.setScalar(0.98 + 0.02 * tShell);
+
+  // PHASE 3: Regions LAST (3.8s -> 5.2s)
+  const tRegions = smoothstep(3.8, 5.2, materializeElapsed);
   regionNodes.forEach((node) => {
     const baseScale = node.userData.baseScale || 1;
     const s = Math.max(0.001, baseScale * tRegions);
@@ -1118,17 +1072,13 @@ function animate() {
 
   updateMaterialization(isAnimating ? dt : 0);
 
-  if (isAnimating && materializeElapsed > 2.4) {
+  if (isAnimating && materializeElapsed > 1.8) {
     updatePulses(dt);
-
     sparkleMaterial.opacity =
-      smoothstep(2.6, 3.8, materializeElapsed) *
+      smoothstep(1.8, 3.0, materializeElapsed) *
       (0.55 + 0.45 * Math.sin(globalTime * 4.0));
-
     neuronMaterial.size = 0.055 + 0.008 * Math.sin(globalTime * 2.2);
-    shellMat.opacity =
-      0.11 * (0.85 + 0.15 * Math.sin(globalTime * 1.8));
-
+    shellMat.opacity = 0.11 * (0.85 + 0.15 * Math.sin(globalTime * 1.8));
     stars.rotation.y += 0.0004;
   }
 

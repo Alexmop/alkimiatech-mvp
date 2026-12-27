@@ -39,7 +39,7 @@ export const brainRegions = [
     name: "Cerebellum",
     func: "Motor coordination, balance",
     color: 0x88ff88,
-    pos: { x: 0.0, y: -0.46, z: -0.88 },
+    pos: { x: 0.0, y: -0.40, z: -0.84 },
     provenance: "Estimated",
   },
   {
