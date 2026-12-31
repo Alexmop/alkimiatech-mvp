@@ -1,7 +1,6 @@
 /* ==================== HUD / INTERFACE ==================== */
-/* Neuromap — HUD styles: info, layer-menu, clinical-panel, tooltip, buttons */
+/* Neuromap — HUD styles */
 
-/* ---------- Info (bottom-left corner) ---------- */
 #info {
   position: absolute;
   bottom: 20px;
@@ -21,7 +20,7 @@
   font-size: 0.9rem;
 }
 
-/* ---------- Layer menu (top-center) ---------- */
+/* Layer menu */
 #layer-menu {
   position: absolute;
   top: 20px;
@@ -53,7 +52,7 @@
   box-shadow: 0 0 10px #00ffff;
 }
 
-/* ---------- Clinical panel (right side) ---------- */
+/* Clinical panel */
 #clinical-panel {
   position: absolute;
   top: 80px;
@@ -94,7 +93,6 @@
   font-size: 1.5rem;
 }
 
-/* ---------- PDF Placeholder ---------- */
 .pdf-placeholder {
   flex-grow: 1;
   width: 100%;
@@ -116,7 +114,6 @@
   background: white;
 }
 
-/* ---------- EEG controls (2x2 grid on 4 buttons) ---------- */
 .eeg-controls {
   display: flex;
   flex-wrap: wrap;
@@ -143,7 +140,6 @@
   box-shadow: 0 0 10px #00ffff;
 }
 
-/* ---------- Tooltip (hover on regions) ---------- */
 #tooltip {
   position: absolute;
   background: rgba(5, 15, 25, 0.95);
@@ -163,7 +159,6 @@
   font-size: 1rem;
 }
 
-/* ---------- Provenance Badges (Scientific Rigor) ---------- */
 .badge {
   padding: 3px 8px;
   border-radius: 4px;
@@ -186,37 +181,89 @@
   color: #fff;
 }
 
-/* ---------- HUD Buttons (top-right) ---------- */
-#toggle-anim-btn {
+#hud-controls {
   position: absolute;
   top: 20px;
-  right: 170px;
+  right: 20px;
   z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 60%;
+}
+#hud-controls button {
   background: #0a1525;
   color: #00ffff;
   border: 1px solid #00ffff;
-  padding: 10px 20px;
+  padding: 9px 14px;
   border-radius: 8px;
   font-weight: bold;
   cursor: pointer;
   transition: all 0.3s;
+  font-size: 0.85rem;
 }
-#toggle-anim-btn:hover {
+#hud-controls button:hover {
   background: #00ffff;
   color: #000;
   box-shadow: 0 0 15px #00ffff;
 }
 #open-panel-btn {
-  position: absolute;
-  top: 20px;
-  right: 20px;
-  z-index: 30;
   background: #00ffff;
   color: #000;
-  border: none;
-  padding: 10px 20px;
+  box-shadow: 0 0 15px #00ffff;
+}
+
+/* ---------- Atlas Selector & Info Card ---------- */
+.atlas-select {
+  background: #0a1525;
+  color: #ffaa44;
+  border: 1px solid #ffaa44;
+  padding: 9px 12px;
   border-radius: 8px;
   font-weight: bold;
+  font-size: 0.85rem;
   cursor: pointer;
-  box-shadow: 0 0 15px #00ffff;
+}
+.atlas-select:hover {
+  background: #1a1a35;
+}
+.atlas-select option {
+  background: #0a1525;
+  color: #ffaa44;
+}
+
+#atlas-info {
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+  width: 340px;
+  max-width: calc(100vw - 40px);
+  background: rgba(5, 15, 25, 0.94);
+  border: 1px solid #ffaa44;
+  border-radius: 10px;
+  padding: 12px 14px;
+  color: #fff;
+  font-size: 0.85rem;
+  display: none;
+  z-index: 25;
+  box-shadow: 0 0 20px rgba(255, 170, 68, 0.25);
+}
+#atlas-info.visible {
+  display: block;
+}
+#atlas-info h4 {
+  margin: 0 0 6px;
+  color: #ffaa44;
+  font-size: 1rem;
+}
+#atlas-info p {
+  margin: 0 0 6px;
+  line-height: 1.35;
+}
+#atlas-info small {
+  color: #99b;
+  font-size: 0.7rem;
+  line-height: 1.3;
+  display: block;
 }

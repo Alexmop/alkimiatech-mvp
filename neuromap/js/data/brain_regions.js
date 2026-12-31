@@ -1,7 +1,9 @@
 // neuromap/js/data/brain_regions.js
-// Single source of truth for brain regions aligned to anatomical human brain
+// Single source of truth for brain regions.
+// "atlasOnly" regions stay hidden unless a condition in atlas_conditions.js is active.
 
 export const brainRegions = [
+  // ---- Base atlas regions (always visible) ----
   {
     id: "frontal",
     name: "Frontal Lobe",
@@ -57,5 +59,61 @@ export const brainRegions = [
     color: 0xffff00,
     pos: { x: 0.14, y: -0.34, z: -0.18 },
     provenance: "Simulated",
+  },
+
+  // ---- Atlas-only regions (hidden by default; shown when their condition is active) ----
+  {
+    id: "amygdala",
+    name: "Amygdala",
+    func: "Emotion, fear memory",
+    color: 0xff88cc,
+    pos: { x: 0.42, y: -0.22, z: 0.28 },
+    provenance: "Simulated",
+    atlasOnly: true,
+  },
+  {
+    id: "thalamus",
+    name: "Thalamus",
+    func: "Sensory relay",
+    color: 0x99ddff,
+    pos: { x: 0.0, y: 0.05, z: -0.15 },
+    provenance: "Simulated",
+    atlasOnly: true,
+  },
+  {
+    id: "basal_ganglia",
+    name: "Basal Ganglia",
+    func: "Motor control, reward",
+    color: 0xffdd22,
+    pos: { x: 0.28, y: 0.08, z: -0.05 },
+    provenance: "Simulated",
+    atlasOnly: true,
+  },
+  {
+    id: "motor_cortex",
+    name: "Motor Cortex",
+    func: "Voluntary movement",
+    color: 0xff66aa,
+    pos: { x: 0.0, y: 0.70, z: 0.32 },
+    provenance: "Simulated",
+    atlasOnly: true,
+  },
+  {
+    id: "insula",
+    name: "Insula",
+    func: "Interoception, pain",
+    color: 0x8a5cff,
+    pos: { x: 0.52, y: -0.05, z: 0.25 },
+    provenance: "Simulated",
+    atlasOnly: true,
+  },
+  {
+    id: "white_matter_center",
+    name: "White Matter (central)",
+    func: "Tracts connecting regions",
+    color: 0xc44dff,
+    pos: { x: 0.0, y: 0.15, z: -0.10 },
+    provenance: "Simulated",
+    atlasOnly: true,
   },
 ];

@@ -4,6 +4,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { brainRegions as regionsData } from "./data/brain_regions.js";
 import { loadBrainModel } from "./scene/brain-gltf.js";
 import { eegStudies } from "./data/eeg_clinical.js";
+import { atlasConditions } from "./data/atlas_conditions.js";
 
 const ACTIVE_STUDY = eegStudies.study_2026;
 
@@ -26,6 +27,15 @@ function distToSegment2D(px, py, ax, ay, bx, by) {
   return Math.hypot(px - cx, py - cy);
 }
 
+// Regional order for progressive weaving (frontal -> parietal -> temporal -> occipital -> cerebellum/brainstem)
+function anatomicalWaveOrder(x, y, z) {
+  if (y < -0.25 && z < -0.4) return 4 + Math.random() * 0.3; // cerebellum / brainstem
+  if (z > 0.35) return 0 + Math.random() * 0.3; // frontal
+  if (z < -0.35) return 3 + Math.random() * 0.3; // occipital
+  if (y > 0.2) return 1 + Math.random() * 0.3; // parietal
+  return 2 + Math.random() * 0.3; // temporal
+}
+
 // ==================== GLOBAL STATE ====================
 let eegState = "eyesClosed";
 let isAnimating = true;
@@ -34,13 +44,20 @@ let currentLayer = "general";
 
 let materializeElapsed = 0;
 let materializeRunning = true;
-const MATERIALIZE_TOTAL = 5.6;
+const MATERIALIZE_TOTAL = 6.0;
+
+// Atlas
+let activeCondition = null;
+const atlasHighlightState = {}; // regionId -> { targetColor, pulsePhase }
 
 function getProvenanceForNode(node) {
   if (currentLayer === "alzheimer" && node.userData.id === "hippocampus") {
     return "Simulated";
   }
   if (currentLayer === "parkinson" && node.userData.id === "substantia_nigra") {
+    return "Simulated";
+  }
+  if (node.userData.atlasOnly) {
     return "Simulated";
   }
   return ACTIVE_STUDY.provenance || "Estimated";
@@ -50,6 +67,7 @@ function applyEEGState(stateKey) {
   const stateData = ACTIVE_STUDY.states[stateKey];
   if (!stateData) return;
   regionNodes.forEach((node) => {
+    if (node.userData.atlasOnly) return;
     const intensity = stateData.regions[node.userData.id] ?? 20;
     const baseScale = 1 + (intensity / 100) * 0.75;
     node.userData.eegIntensity = intensity;
@@ -124,7 +142,11 @@ window.setLayer = function (layer) {
   const layerBtn = document.getElementById("btn-" + layer);
   if (layerBtn) layerBtn.classList.add("active");
 
+  // Clear any active atlas condition when switching base layers
+  clearAtlasCondition();
+
   regionNodes.forEach((node) => {
+    if (node.userData.atlasOnly) return;
     const baseScale = node.userData.baseScale || 1;
     if (layer === "alzheimer" && node.userData.id === "hippocampus") {
       node.material.color.setHex(0xff0000);
@@ -145,6 +167,74 @@ window.setLayer = function (layer) {
 window.resetCamera = function () {
   camera.position.set(3.6, 0.85, 2.7);
   controls.target.set(0, -0.05, 0);
+};
+
+function clearAtlasCondition() {
+  activeCondition = null;
+  const sel = document.getElementById("atlas-select");
+  if (sel) sel.value = "";
+  const info = document.getElementById("atlas-info");
+  if (info) info.classList.remove("visible");
+
+  regionNodes.forEach((node) => {
+    delete atlasHighlightState[node.userData.id];
+    if (node.userData.atlasOnly) {
+      node.visible = false;
+    } else {
+      node.material.color.setHex(node.userData.originalColor);
+      const baseScale = node.userData.baseScale || 1;
+      node.scale.set(baseScale, baseScale, baseScale);
+      node.material.opacity = 0.9;
+    }
+  });
+}
+
+window.activateAtlasCondition = function (conditionId) {
+  // Clear previous
+  if (activeCondition) {
+    regionNodes.forEach((node) => {
+      delete atlasHighlightState[node.userData.id];
+      if (node.userData.atlasOnly) {
+        node.visible = false;
+      } else {
+        node.material.color.setHex(node.userData.originalColor);
+        const baseScale = node.userData.baseScale || 1;
+        node.scale.set(baseScale, baseScale, baseScale);
+      }
+    });
+  }
+
+  if (!conditionId) {
+    activeCondition = null;
+    const info = document.getElementById("atlas-info");
+    if (info) info.classList.remove("visible");
+    return;
+  }
+
+  const cond = atlasConditions.find((c) => c.id === conditionId);
+  if (!cond) return;
+  activeCondition = cond;
+
+  // Highlight affected regions
+  cond.regions.forEach((rid) => {
+    const node = regionNodes.find((n) => n.userData.id === rid);
+    if (!node) return;
+    if (node.userData.atlasOnly) node.visible = true;
+    atlasHighlightState[rid] = {
+      targetColor: cond.color,
+      pulsePhase: Math.random() * Math.PI * 2,
+    };
+  });
+
+  // Info card
+  const info = document.getElementById("atlas-info");
+  if (info) {
+    document.getElementById("atlas-name").innerText = cond.name;
+    document.getElementById("atlas-summary").innerText = cond.summary;
+    document.getElementById("atlas-sources").innerText =
+      "Sources: " + cond.sources.join(" · ");
+    info.classList.add("visible");
+  }
 };
 
 // ==================== SCENE ====================
@@ -220,7 +310,7 @@ const violetLight = new THREE.PointLight(0x7a44ff, 1.8, 25);
 violetLight.position.set(-3, -2, 2);
 scene.add(violetLight);
 
-// ==================== TRANSLUCENT PURPLE HOLOGRAM SHADER ====================
+// ==================== TRANSLUCENT PURPLE SHADER ====================
 const brainVertexShader = `
   attribute float aFold;
   varying float vFold;
@@ -252,7 +342,6 @@ const brainFragmentShader = `
     p *= 17.0;
     return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
   }
-
   float noise(vec3 x) {
     vec3 i = floor(x);
     vec3 f = fract(x);
@@ -271,7 +360,6 @@ const brainFragmentShader = `
       f.z
     );
   }
-
   float fbm(vec3 p) {
     return 0.55 * noise(p) + 0.30 * noise(p * 2.1) + 0.15 * noise(p * 4.3);
   }
@@ -279,36 +367,31 @@ const brainFragmentShader = `
   void main() {
     vec3 N = normalize(vNormal);
     vec3 V = normalize(vViewPos);
-
     float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.3);
     float diff = 0.55 + 0.45 * max(dot(N, normalize(vec3(0.45, 0.75, 0.5))), 0.0);
 
-    // Saturated purple holographic palette
-    vec3 deepSulcus = vec3(0.10, 0.02, 0.30);
-    vec3 midViolet = vec3(0.50, 0.18, 0.98);
-    vec3 brightCrest = vec3(0.85, 0.62, 1.0);
+    // Deeper, more anatomical purple
+    vec3 deepSulcus = vec3(0.08, 0.01, 0.32);
+    vec3 midViolet = vec3(0.52, 0.16, 1.0);
+    vec3 brightCrest = vec3(0.88, 0.66, 1.0);
 
-    float crest = smoothstep(0.22, 0.82, vFold);
+    float crest = smoothstep(0.20, 0.80, vFold);
     vec3 base = mix(deepSulcus, midViolet, crest);
-    base = mix(base, brightCrest, smoothstep(0.62, 0.96, vFold) * 0.65);
+    base = mix(base, brightCrest, smoothstep(0.62, 0.96, vFold) * 0.68);
 
     vec3 color = base * diff;
-    color += vec3(0.15, 0.78, 1.0) * fresnel * 0.40;
-    color += vec3(0.65, 0.30, 1.0) * fresnel * 0.32;
+    color += vec3(0.15, 0.78, 1.0) * fresnel * 0.42;
+    color += vec3(0.65, 0.30, 1.0) * fresnel * 0.34;
 
     float n = fbm(vLocalPos * 2.2 + vec3(0.0, uTime * 0.12, 0.0));
     float threshold = uMaterialize * 1.16 - 0.08;
-
-    if (n < threshold && uMaterialize < 0.995) {
-      discard;
-    }
+    if (n < threshold && uMaterialize < 0.995) discard;
 
     float edgeFade = 1.0 - smoothstep(0.85, 0.995, uMaterialize);
     float edge = (1.0 - smoothstep(threshold, threshold + 0.10, n)) * edgeFade;
     color += vec3(0.30, 0.55, 1.0) * edge * 1.9;
 
-    // Lower alpha for more translucent hologram
-    float alpha = (0.18 + 0.30 * fresnel) * uOpacityScale * smoothstep(0.0, 0.22, uMaterialize);
+    float alpha = (0.17 + 0.30 * fresnel) * uOpacityScale * smoothstep(0.0, 0.22, uMaterialize);
     gl_FragColor = vec4(color, alpha);
   }
 `;
@@ -338,7 +421,7 @@ const proceduralBrainParts = [];
 
 // ==================== ANATOMICAL HUMAN BRAIN ====================
 function createAnatomicalHumanBrain() {
-  const geometry = new THREE.SphereGeometry(1.3, 180, 136);
+  const geometry = new THREE.SphereGeometry(1.3, 192, 144);
   const positions = geometry.attributes.position;
   const folds = new Float32Array(positions.count);
   const v = new THREE.Vector3();
@@ -349,59 +432,71 @@ function createAnatomicalHumanBrain() {
     const ny = v.y / 1.3;
     const nz = v.z / 1.3;
 
-    let x = nx * 0.86;
-    let y = ny * 0.86;
-    let z = nz * 1.24;
+    // Better human proportions: slightly wider, moderate height, longer front-back
+    let x = nx * 0.88;
+    let y = ny * 0.84;
+    let z = nz * 1.26;
 
+    // Parietal dome (higher, rounder)
     const dome = Math.exp(-Math.pow((nz + 0.08) * 1.9, 2));
     if (ny > 0) {
-      y += 0.08 * dome * smoothstep(0.0, 0.85, ny);
+      y += 0.10 * dome * smoothstep(0.0, 0.85, ny);
     }
 
+    // Frontal rounding - slight forehead flattening
     const frontal = smoothstep(0.05, 1.0, nz);
     if (ny < -0.15) {
       y += 0.08 * frontal * smoothstep(-0.15, -0.75, ny);
     }
-    x *= 1.0 - 0.08 * frontal;
+    x *= 1.0 - 0.10 * frontal;
+    if (ny > 0) y *= 1.0 - 0.04 * frontal;
 
+    // Occipital taper (posterior)
     const occipital = smoothstep(-0.18, -1.0, nz);
-    x *= 1.0 - 0.16 * occipital;
-    y *= 1.0 - 0.12 * occipital;
+    x *= 1.0 - 0.18 * occipital;
+    y *= 1.0 - 0.14 * occipital;
 
+    // Temporal bulge (more prominent, rounder)
     const tempY = smoothstep(0.08, -0.78, ny);
     const tempZ = Math.exp(-Math.pow((nz - 0.12) * 1.9, 2));
     const tempLat = smoothstep(0.12, 0.82, Math.abs(nx));
     const temporal = tempY * tempZ * tempLat;
-    x += Math.sign(nx || 1) * 0.17 * temporal;
-    y -= 0.11 * temporal;
+    x += Math.sign(nx || 1) * 0.20 * temporal;
+    y -= 0.13 * temporal;
 
+    // Suboccipital lift for cerebellum
     if (ny < -0.1) {
       const backLift =
         smoothstep(-0.25, -0.85, nz) * smoothstep(-0.1, -0.75, ny);
-      y += 0.22 * backLift;
+      y += 0.24 * backLift;
     }
 
+    // Skull base flattening
     const floorY =
-      -0.52 + 0.09 * Math.max(0, nz) + 0.22 * smoothstep(-0.3, -0.82, nz);
+      -0.52 + 0.09 * Math.max(0, nz) + 0.24 * smoothstep(-0.3, -0.82, nz);
     if (y < floorY) {
-      y = floorY + (y - floorY) * 0.16;
+      y = floorY + (y - floorY) * 0.14;
     }
 
+    // Longitudinal fissure — deeper and clearly visible on top
     const fissure =
-      Math.exp(-Math.pow(x / 0.075, 2)) * smoothstep(-0.12, 0.35, ny);
-    y -= 0.14 * fissure;
-    z -= 0.02 * fissure;
+      Math.exp(-Math.pow(x / 0.07, 2)) * smoothstep(-0.12, 0.30, ny);
+    y -= 0.22 * fissure;
+    z -= 0.03 * fissure;
 
+    // Sylvian fissure (deeper, longer)
     const lateralMask = smoothstep(0.28, 0.72, Math.abs(nx));
-    const dSylvian = distToSegment2D(z, y, 0.28, -0.18, -0.12, 0.14);
-    const sylvian = lateralMask * Math.exp(-Math.pow(dSylvian / 0.075, 2));
-    x -= Math.sign(nx || 1) * 0.13 * sylvian;
-    y += 0.025 * sylvian;
+    const dSylvian = distToSegment2D(z, y, 0.30, -0.20, -0.14, 0.12);
+    const sylvian = lateralMask * Math.exp(-Math.pow(dSylvian / 0.08, 2));
+    x -= Math.sign(nx || 1) * 0.16 * sylvian;
+    y += 0.04 * sylvian;
 
+    // Central sulcus
     const dCentral = distToSegment2D(z, y, 0.02, 0.76, -0.14, 0.08);
     const central = lateralMask * Math.exp(-Math.pow(dCentral / 0.055, 2));
-    x -= Math.sign(nx || 1) * 0.055 * central;
+    x -= Math.sign(nx || 1) * 0.06 * central;
 
+    // Cortical folding (deeper sulci and rounder gyri)
     const f1 =
       Math.sin(nx * 11.0 + ny * 7.5 + nz * 3.2) *
       Math.cos(nz * 9.5 - nx * 4.8 + ny * 2.5);
@@ -412,8 +507,8 @@ function createAnatomicalHumanBrain() {
     const rawFold = 0.5 + 0.5 * (0.55 * f1 + 0.30 * f2 + 0.15 * f3);
     const sulcusGroove = Math.pow(1.0 - rawFold, 2.0);
 
-    let disp = (rawFold - 0.5) * 0.038 - sulcusGroove * 0.042;
-    disp *= 1.0 - 0.45 * sylvian - 0.35 * central - 0.5 * fissure;
+    let disp = (rawFold - 0.5) * 0.048 - sulcusGroove * 0.058;
+    disp *= 1.0 - 0.45 * sylvian - 0.35 * central - 0.55 * fissure;
 
     const len = Math.sqrt(x * x + y * y + z * z) || 1;
     x += (x / len) * disp;
@@ -439,7 +534,7 @@ const unifiedBrain = createAnatomicalHumanBrain();
 brainGroup.add(unifiedBrain);
 proceduralBrainParts.push(unifiedBrain);
 
-// ==================== SMALLER ANATOMICAL CEREBELLUM ====================
+// ==================== SMALLER, FINER CEREBELLUM ====================
 function createAnatomicalCerebellum() {
   const geometry = new THREE.SphereGeometry(1, 112, 84);
   const positions = geometry.attributes.position;
@@ -452,22 +547,24 @@ function createAnatomicalCerebellum() {
     const ny = v.y;
     const nz = v.z;
 
-    // Reduced cerebellum proportions (0.40 x 0.21 x 0.31)
-    let x = nx * 0.40;
-    let y = ny * 0.21;
-    let z = nz * 0.31;
+    // Smaller still — proportional to a real cerebellum
+    let x = nx * 0.36;
+    let y = ny * 0.19;
+    let z = nz * 0.28;
 
+    // Clear vermis notch
     const vermis =
       Math.exp(-Math.pow(nx * 4.5, 2)) * smoothstep(-0.35, 0.85, ny);
-    y -= 0.032 * vermis;
-    z -= 0.022 * vermis;
+    y -= 0.038 * vermis;
+    z -= 0.025 * vermis;
 
-    const foliaPhase = ny * 52.0 + Math.sin(nz * 5.0) * 0.55;
+    // Fine horizontal folia
+    const foliaPhase = ny * 62.0 + Math.sin(nz * 5.0) * 0.55;
     const folia = 0.5 + 0.5 * Math.sin(foliaPhase);
     const ridge = smoothstep(0.22, 0.85, folia);
     const groove = Math.pow(1.0 - ridge, 2.0);
 
-    const disp = (ridge - 0.5) * 0.016 - groove * 0.013;
+    const disp = (ridge - 0.5) * 0.014 - groove * 0.011;
     x += nx * disp * 0.55;
     y += ny * disp * 1.35;
     z += nz * disp * 0.55;
@@ -480,7 +577,8 @@ function createAnatomicalCerebellum() {
   geometry.computeVertexNormals();
 
   const mesh = new THREE.Mesh(geometry, cerebellumMat);
-  mesh.position.set(0, -0.40, -0.84);
+  // Tucked tightly under occipital
+  mesh.position.set(0, -0.38, -0.82);
   mesh.rotation.x = 0.10;
   return mesh;
 }
@@ -524,7 +622,6 @@ function createAnatomicalBrainstem() {
       const theta = (j / radialSegments) * Math.PI * 2;
       const cosT = Math.cos(theta);
       const sinT = Math.sin(theta);
-
       const groove =
         1.0 + 0.055 * Math.cos(theta * 3.0) * smoothstep(0.2, 0.9, t);
       const localR = r * groove;
@@ -594,9 +691,13 @@ regionsData.forEach((region) => {
     provenance: region.provenance || "Estimated",
     eegIntensity: 20,
     baseScale: 1,
+    atlasOnly: !!region.atlasOnly,
   };
 
   regionMesh.scale.set(0.001, 0.001, 0.001);
+  if (region.atlasOnly) {
+    regionMesh.visible = false;
+  }
   brainGroup.add(regionMesh);
   regionNodes.push(regionMesh);
 });
@@ -610,9 +711,9 @@ function brainPoint(rMin, rMax) {
   const theta = 2 * Math.PI * u;
   const phi = Math.acos(2 * v - 1);
   const r = rMin + (rMax - rMin) * Math.cbrt(Math.random());
-  let x = r * Math.sin(phi) * Math.cos(theta) * 0.82;
-  let y = r * Math.sin(phi) * Math.sin(theta) * 0.78;
-  let z = r * Math.cos(phi) * 1.18;
+  let x = r * Math.sin(phi) * Math.cos(theta) * 0.84;
+  let y = r * Math.sin(phi) * Math.sin(theta) * 0.76;
+  let z = r * Math.cos(phi) * 1.20;
 
   if (y < -0.44) {
     if (z < -0.55 && Math.random() > 0.25) {
@@ -641,21 +742,26 @@ const fiberPalette = [
   new THREE.Color(0x4dff9e),
 ];
 
+// Neurons — sorted by anatomical region so they appear in waves
 const neuronCount = 1300;
-const neuronPositions = new Float32Array(neuronCount * 3);
-const neuronColors = new Float32Array(neuronCount * 3);
-
+const neuronPairs = [];
 for (let i = 0; i < neuronCount; i++) {
   const p = brainPoint(0.06, 0.96);
-  neuronPositions[i * 3] = p.x;
-  neuronPositions[i * 3 + 1] = p.y;
-  neuronPositions[i * 3 + 2] = p.z;
+  neuronPairs.push({ p, order: anatomicalWaveOrder(p.x, p.y, p.z) });
+}
+neuronPairs.sort((a, b) => a.order - b.order);
 
+const neuronPositions = new Float32Array(neuronCount * 3);
+const neuronColors = new Float32Array(neuronCount * 3);
+neuronPairs.forEach((np, i) => {
+  neuronPositions[i * 3] = np.p.x;
+  neuronPositions[i * 3 + 1] = np.p.y;
+  neuronPositions[i * 3 + 2] = np.p.z;
   const c = fiberPalette[Math.floor(Math.random() * fiberPalette.length)];
   neuronColors[i * 3] = c.r;
   neuronColors[i * 3 + 1] = c.g;
   neuronColors[i * 3 + 2] = c.b;
-}
+});
 
 const neuronGeometry = new THREE.BufferGeometry();
 neuronGeometry.setAttribute(
@@ -666,6 +772,7 @@ neuronGeometry.setAttribute(
   "color",
   new THREE.BufferAttribute(neuronColors, 3),
 );
+neuronGeometry.setDrawRange(0, 0);
 
 const neuronMaterial = new THREE.PointsMaterial({
   size: 0.055,
@@ -683,7 +790,8 @@ const fiberGroups = [];
 const fiberSegmentsMeta = [];
 
 function createFiberGroup(colorHex, count, maxDist, baseOpacity) {
-  const positions = [];
+  // Collect pairs with wave order, sort, then flatten
+  const pairs = [];
   for (let i = 0; i < count; i++) {
     const a = brainPoint(0.12, 0.96);
     let b = new THREE.Vector3(
@@ -692,9 +800,16 @@ function createFiberGroup(colorHex, count, maxDist, baseOpacity) {
       a.z + (Math.random() - 0.5) * maxDist * 1.1,
     );
     b = clampInsideBrain(b);
-    positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
-    fiberSegmentsMeta.push({ a: a.clone(), b: b.clone() });
+    const mid = a.clone().add(b).multiplyScalar(0.5);
+    pairs.push({ a, b, order: anatomicalWaveOrder(mid.x, mid.y, mid.z) });
   }
+  pairs.sort((p1, p2) => p1.order - p2.order);
+
+  const positions = [];
+  pairs.forEach((p) => {
+    positions.push(p.a.x, p.a.y, p.a.z, p.b.x, p.b.y, p.b.z);
+    fiberSegmentsMeta.push({ a: p.a.clone(), b: p.b.clone() });
+  });
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
@@ -736,14 +851,14 @@ for (let i = 0; i < shellNodeCount; i++) {
   const ny = Math.sin(phi) * Math.sin(theta);
   const nz = Math.cos(phi);
 
-  let x = nx * r * 0.84;
-  let y = ny * r * 0.82;
-  let z = nz * r * 1.20;
+  let x = nx * r * 0.86;
+  let y = ny * r * 0.80;
+  let z = nz * r * 1.22;
 
   if (ny < -0.1) y *= 0.85;
   if (nz < -0.2) {
     const occ = smoothstep(-0.2, -1.0, nz);
-    x *= 1.0 - 0.15 * occ;
+    x *= 1.0 - 0.16 * occ;
   }
   shellNodes.push(new THREE.Vector3(x, y, z));
 }
@@ -778,7 +893,7 @@ const shellMat = new THREE.LineBasicMaterial({
 const shellLines = new THREE.LineSegments(shellGeo, shellMat);
 brainGroup.add(shellLines);
 
-// ==================== ANIMATED PULSES & SPARKLES ====================
+// ==================== PULSES & SPARKLES ====================
 const pulseCount = 120;
 const pulseGeometry = new THREE.BufferGeometry();
 const pulsePositions = new Float32Array(pulseCount * 3);
@@ -911,6 +1026,21 @@ const cloudMaterial = new THREE.PointsMaterial({
 const materializeCloud = new THREE.Points(cloudGeometry, cloudMaterial);
 scene.add(materializeCloud);
 
+// ==================== POPULATE ATLAS SELECT ====================
+(function populateAtlasSelect() {
+  const sel = document.getElementById("atlas-select");
+  if (!sel) return;
+  atlasConditions.forEach((c) => {
+    const opt = document.createElement("option");
+    opt.value = c.id;
+    opt.textContent = "Atlas: " + c.name;
+    sel.appendChild(opt);
+  });
+  sel.addEventListener("change", (e) => {
+    window.activateAtlasCondition(e.target.value);
+  });
+})();
+
 // ==================== TOOLTIP ====================
 const raycaster = new THREE.Raycaster();
 const mouse = new THREE.Vector2();
@@ -930,22 +1060,24 @@ window.addEventListener("mousemove", (event) => {
 
   if (intersects.length > 0 && materializeElapsed > 3.6) {
     const hit = intersects[0].object;
-    ttName.innerText = hit.userData.name;
-    ttFunc.innerText = hit.userData.func;
+    if (hit.visible) {
+      ttName.innerText = hit.userData.name;
+      ttFunc.innerText = hit.userData.func;
 
-    const badge = document.getElementById("tt-provenance");
-    if (badge) {
-      const prov = getProvenanceForNode(hit);
-      badge.innerText = prov;
-      badge.className = "badge " + prov.toLowerCase();
+      const badge = document.getElementById("tt-provenance");
+      if (badge) {
+        const prov = getProvenanceForNode(hit);
+        badge.innerText = prov;
+        badge.className = "badge " + prov.toLowerCase();
+      }
+
+      tooltip.style.opacity = 1;
+      tooltip.style.left = event.clientX + 15 + "px";
+      tooltip.style.top = event.clientY + 15 + "px";
+      return;
     }
-
-    tooltip.style.opacity = 1;
-    tooltip.style.left = event.clientX + 15 + "px";
-    tooltip.style.top = event.clientY + 15 + "px";
-  } else {
-    tooltip.style.opacity = 0;
   }
+  tooltip.style.opacity = 0;
 });
 
 // ==================== ANIMATION LOOP ====================
@@ -986,47 +1118,49 @@ function updateMaterialization(dt) {
     materializeCloud.visible = false;
   }
 
-  // PHASE 1: Neurons and connections FIRST (0.3s -> 2.6s)
-  const tConnect = smoothstep(0.3, 2.6, materializeElapsed);
-  neuronMaterial.opacity = 0.9 * smoothstep(0.3, 1.6, materializeElapsed);
+  // PHASE 1: Neurons and fibers weave progressively by region (0.3s -> 3.4s)
+  const tConnect = smoothstep(0.3, 3.4, materializeElapsed);
+  neuronMaterial.opacity = 0.9 * smoothstep(0.3, 1.4, materializeElapsed);
   neuronMaterial.size = 0.03 + 0.025 * tConnect;
+  neuronGeometry.setDrawRange(0, Math.floor(neuronCount * tConnect));
 
   fiberGroups.forEach((fg) => {
     fg.mat.opacity = fg.baseOpacity * Math.min(1, tConnect * 1.6);
     fg.geo.setDrawRange(0, Math.floor(fg.totalVerts * tConnect));
   });
 
-  shellMat.opacity = 0.11 * smoothstep(0.8, 2.4, materializeElapsed);
+  shellMat.opacity = 0.11 * smoothstep(1.0, 3.0, materializeElapsed);
   shellGeo.setDrawRange(
     0,
     Math.floor(
-      (shellSegments.length / 3) * smoothstep(0.8, 2.6, materializeElapsed),
+      (shellSegments.length / 3) * smoothstep(1.0, 3.2, materializeElapsed),
     ),
   );
 
-  pulseMaterial.opacity = smoothstep(1.8, 3.0, materializeElapsed);
+  pulseMaterial.opacity = smoothstep(2.2, 3.6, materializeElapsed);
   sparkleMaterial.opacity =
-    smoothstep(1.8, 3.0, materializeElapsed) *
+    smoothstep(2.2, 3.6, materializeElapsed) *
     (0.55 + 0.45 * Math.sin(globalTime * 4.0));
 
-  // PHASE 2: Purple cortex materializes AROUND connectome (1.8s -> 4.0s)
-  const tShell = smoothstep(1.8, 4.0, materializeElapsed);
+  // PHASE 2: Purple cortex materializes AROUND connectome (2.2s -> 4.4s)
+  const tShell = smoothstep(2.2, 4.4, materializeElapsed);
   brainShellMat.uniforms.uMaterialize.value = tShell;
   cerebellumMat.uniforms.uMaterialize.value = smoothstep(
-    2.0,
-    4.1,
+    2.4,
+    4.5,
     materializeElapsed,
   );
   brainstemMat.uniforms.uMaterialize.value = smoothstep(
-    2.1,
-    4.2,
+    2.5,
+    4.6,
     materializeElapsed,
   );
   brainGroup.scale.setScalar(0.98 + 0.02 * tShell);
 
-  // PHASE 3: Regions LAST (3.8s -> 5.2s)
-  const tRegions = smoothstep(3.8, 5.2, materializeElapsed);
+  // PHASE 3: Region markers appear LAST (4.2s -> 5.6s)
+  const tRegions = smoothstep(4.2, 5.6, materializeElapsed);
   regionNodes.forEach((node) => {
+    if (node.userData.atlasOnly) return;
     const baseScale = node.userData.baseScale || 1;
     const s = Math.max(0.001, baseScale * tRegions);
     node.scale.set(s, s, s);
@@ -1053,6 +1187,21 @@ function updatePulses(dt) {
   pulseGeometry.attributes.position.needsUpdate = true;
 }
 
+function updateAtlasHighlight() {
+  if (!activeCondition) return;
+
+  Object.keys(atlasHighlightState).forEach((rid) => {
+    const node = regionNodes.find((n) => n.userData.id === rid);
+    if (!node) return;
+    const state = atlasHighlightState[rid];
+    const pulse = 0.5 + 0.5 * Math.sin(globalTime * 3.2 + state.pulsePhase);
+    const s = (node.userData.baseScale || 1) * (1.25 + 0.25 * pulse);
+    node.scale.set(s, s, s);
+    node.material.color.setHex(state.targetColor);
+    node.material.opacity = 0.55 + 0.4 * pulse;
+  });
+}
+
 let lastFrameTime = performance.now();
 
 function animate() {
@@ -1072,15 +1221,17 @@ function animate() {
 
   updateMaterialization(isAnimating ? dt : 0);
 
-  if (isAnimating && materializeElapsed > 1.8) {
+  if (isAnimating && materializeElapsed > 2.2) {
     updatePulses(dt);
     sparkleMaterial.opacity =
-      smoothstep(1.8, 3.0, materializeElapsed) *
+      smoothstep(2.2, 3.6, materializeElapsed) *
       (0.55 + 0.45 * Math.sin(globalTime * 4.0));
     neuronMaterial.size = 0.055 + 0.008 * Math.sin(globalTime * 2.2);
     shellMat.opacity = 0.11 * (0.85 + 0.15 * Math.sin(globalTime * 1.8));
     stars.rotation.y += 0.0004;
   }
+
+  updateAtlasHighlight();
 
   controls.autoRotate = isAutoRotating;
   controls.update();

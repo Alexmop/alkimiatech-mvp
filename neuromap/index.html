@@ -10,7 +10,7 @@
   <body>
     <div id="info">
       <h1>AlkimiaTech Neuromap</h1>
-      <p>Multimodal Digital Twin</p>
+      <p>Multimodal Digital Twin — Brain Atlas Connectome</p>
     </div>
 
     <!-- Layer Menu -->
@@ -26,9 +26,23 @@
       <span id="tt-provenance" class="badge estimated">Estimated</span>
     </div>
 
-    <!-- HUD Buttons -->
-    <button id="toggle-anim-btn" onclick="toggleAnimation()">Pause Animation ⏸</button>
-    <button id="open-panel-btn" onclick="togglePanel()">Clinical Data</button>
+    <!-- HUD Controls -->
+    <div id="hud-controls">
+      <select id="atlas-select" class="atlas-select" title="Medical atlas conditions">
+        <option value="">Atlas: None</option>
+      </select>
+      <button id="replay-materialize-btn" onclick="replayMaterialization()">Materialize ⟳</button>
+      <button id="toggle-rotate-btn" onclick="toggleRotation()">Auto-Rotate: ON ⟳</button>
+      <button id="toggle-anim-btn" onclick="toggleAnimation()">Pause Animation ⏸</button>
+      <button id="open-panel-btn" onclick="togglePanel()">Clinical Data</button>
+    </div>
+
+    <!-- Atlas condition info card -->
+    <div id="atlas-info">
+      <h4 id="atlas-name">Condition</h4>
+      <p id="atlas-summary"></p>
+      <small id="atlas-sources"></small>
+    </div>
 
     <!-- Clinical Panel -->
     <div id="clinical-panel">
@@ -44,14 +58,12 @@
         <button class="eeg-btn" id="btn-sleep" onclick="setEEGState('sleepN1N2')">Sleep N1-N2</button>
       </div>
 
-      <!-- PDF viewer placeholder. Replace with <embed> once PDF is in assets/pdfs/ -->
       <div class="pdf-placeholder">
         <p>EEG PDF Viewer</p>
         <p style="font-size: 0.8rem; color: #888;">(Place EEG_2025-09-10.pdf in assets/pdfs/)</p>
       </div>
     </div>
 
-    <!-- Importmap for Three.js -->
     <script type="importmap">
       {
         "imports": {
