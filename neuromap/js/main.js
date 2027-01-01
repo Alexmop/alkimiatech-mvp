@@ -27,13 +27,12 @@ function distToSegment2D(px, py, ax, ay, bx, by) {
   return Math.hypot(px - cx, py - cy);
 }
 
-// Regional order for progressive weaving (frontal -> parietal -> temporal -> occipital -> cerebellum/brainstem)
 function anatomicalWaveOrder(x, y, z) {
-  if (y < -0.25 && z < -0.4) return 4 + Math.random() * 0.3; // cerebellum / brainstem
-  if (z > 0.35) return 0 + Math.random() * 0.3; // frontal
-  if (z < -0.35) return 3 + Math.random() * 0.3; // occipital
-  if (y > 0.2) return 1 + Math.random() * 0.3; // parietal
-  return 2 + Math.random() * 0.3; // temporal
+  if (y < -0.25 && z < -0.4) return 4 + Math.random() * 0.3;
+  if (z > 0.35) return 0 + Math.random() * 0.3;
+  if (z < -0.35) return 3 + Math.random() * 0.3;
+  if (y > 0.2) return 1 + Math.random() * 0.3;
+  return 2 + Math.random() * 0.3;
 }
 
 // ==================== GLOBAL STATE ====================
@@ -46,9 +45,8 @@ let materializeElapsed = 0;
 let materializeRunning = true;
 const MATERIALIZE_TOTAL = 6.0;
 
-// Atlas
 let activeCondition = null;
-const atlasHighlightState = {}; // regionId -> { targetColor, pulsePhase }
+const atlasHighlightState = {};
 
 function getProvenanceForNode(node) {
   if (currentLayer === "alzheimer" && node.userData.id === "hippocampus") {
@@ -142,7 +140,6 @@ window.setLayer = function (layer) {
   const layerBtn = document.getElementById("btn-" + layer);
   if (layerBtn) layerBtn.classList.add("active");
 
-  // Clear any active atlas condition when switching base layers
   clearAtlasCondition();
 
   regionNodes.forEach((node) => {
@@ -190,7 +187,6 @@ function clearAtlasCondition() {
 }
 
 window.activateAtlasCondition = function (conditionId) {
-  // Clear previous
   if (activeCondition) {
     regionNodes.forEach((node) => {
       delete atlasHighlightState[node.userData.id];
@@ -215,7 +211,6 @@ window.activateAtlasCondition = function (conditionId) {
   if (!cond) return;
   activeCondition = cond;
 
-  // Highlight affected regions
   cond.regions.forEach((rid) => {
     const node = regionNodes.find((n) => n.userData.id === rid);
     if (!node) return;
@@ -226,7 +221,6 @@ window.activateAtlasCondition = function (conditionId) {
     };
   });
 
-  // Info card
   const info = document.getElementById("atlas-info");
   if (info) {
     document.getElementById("atlas-name").innerText = cond.name;
@@ -370,7 +364,6 @@ const brainFragmentShader = `
     float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.3);
     float diff = 0.55 + 0.45 * max(dot(N, normalize(vec3(0.45, 0.75, 0.5))), 0.0);
 
-    // Deeper, more anatomical purple
     vec3 deepSulcus = vec3(0.08, 0.01, 0.32);
     vec3 midViolet = vec3(0.52, 0.16, 1.0);
     vec3 brightCrest = vec3(0.88, 0.66, 1.0);
@@ -432,18 +425,17 @@ function createAnatomicalHumanBrain() {
     const ny = v.y / 1.3;
     const nz = v.z / 1.3;
 
-    // Better human proportions: slightly wider, moderate height, longer front-back
     let x = nx * 0.88;
     let y = ny * 0.84;
     let z = nz * 1.26;
 
-    // Parietal dome (higher, rounder)
+    // Parietal dome
     const dome = Math.exp(-Math.pow((nz + 0.08) * 1.9, 2));
     if (ny > 0) {
       y += 0.10 * dome * smoothstep(0.0, 0.85, ny);
     }
 
-    // Frontal rounding - slight forehead flattening
+    // Frontal rounding
     const frontal = smoothstep(0.05, 1.0, nz);
     if (ny < -0.15) {
       y += 0.08 * frontal * smoothstep(-0.15, -0.75, ny);
@@ -451,12 +443,12 @@ function createAnatomicalHumanBrain() {
     x *= 1.0 - 0.10 * frontal;
     if (ny > 0) y *= 1.0 - 0.04 * frontal;
 
-    // Occipital taper (posterior)
+    // Occipital taper
     const occipital = smoothstep(-0.18, -1.0, nz);
     x *= 1.0 - 0.18 * occipital;
     y *= 1.0 - 0.14 * occipital;
 
-    // Temporal bulge (more prominent, rounder)
+    // Temporal bulge
     const tempY = smoothstep(0.08, -0.78, ny);
     const tempZ = Math.exp(-Math.pow((nz - 0.12) * 1.9, 2));
     const tempLat = smoothstep(0.12, 0.82, Math.abs(nx));
@@ -478,13 +470,13 @@ function createAnatomicalHumanBrain() {
       y = floorY + (y - floorY) * 0.14;
     }
 
-    // Longitudinal fissure — deeper and clearly visible on top
+    // Subtle, realistic longitudinal fissure (shallow groove)
     const fissure =
-      Math.exp(-Math.pow(x / 0.07, 2)) * smoothstep(-0.12, 0.30, ny);
-    y -= 0.22 * fissure;
-    z -= 0.03 * fissure;
+      Math.exp(-Math.pow(x / 0.085, 2)) * smoothstep(-0.10, 0.45, ny);
+    y -= 0.04 * fissure;
+    z -= 0.008 * fissure;
 
-    // Sylvian fissure (deeper, longer)
+    // Sylvian fissure
     const lateralMask = smoothstep(0.28, 0.72, Math.abs(nx));
     const dSylvian = distToSegment2D(z, y, 0.30, -0.20, -0.14, 0.12);
     const sylvian = lateralMask * Math.exp(-Math.pow(dSylvian / 0.08, 2));
@@ -496,7 +488,7 @@ function createAnatomicalHumanBrain() {
     const central = lateralMask * Math.exp(-Math.pow(dCentral / 0.055, 2));
     x -= Math.sign(nx || 1) * 0.06 * central;
 
-    // Cortical folding (deeper sulci and rounder gyri)
+    // Cortical folding
     const f1 =
       Math.sin(nx * 11.0 + ny * 7.5 + nz * 3.2) *
       Math.cos(nz * 9.5 - nx * 4.8 + ny * 2.5);
@@ -507,8 +499,8 @@ function createAnatomicalHumanBrain() {
     const rawFold = 0.5 + 0.5 * (0.55 * f1 + 0.30 * f2 + 0.15 * f3);
     const sulcusGroove = Math.pow(1.0 - rawFold, 2.0);
 
-    let disp = (rawFold - 0.5) * 0.048 - sulcusGroove * 0.058;
-    disp *= 1.0 - 0.45 * sylvian - 0.35 * central - 0.55 * fissure;
+    let disp = (rawFold - 0.5) * 0.046 - sulcusGroove * 0.055;
+    disp *= 1.0 - 0.45 * sylvian - 0.35 * central - 0.15 * fissure;
 
     const len = Math.sqrt(x * x + y * y + z * z) || 1;
     x += (x / len) * disp;
@@ -519,7 +511,7 @@ function createAnatomicalHumanBrain() {
 
     const foldVal = Math.max(
       0,
-      Math.min(1, rawFold - 0.45 * sylvian - 0.35 * fissure),
+      Math.min(1, rawFold - 0.45 * sylvian - 0.08 * fissure),
     );
     folds[i] = foldVal;
   }
@@ -534,7 +526,7 @@ const unifiedBrain = createAnatomicalHumanBrain();
 brainGroup.add(unifiedBrain);
 proceduralBrainParts.push(unifiedBrain);
 
-// ==================== SMALLER, FINER CEREBELLUM ====================
+// ==================== SMOOTH HUMAN CEREBELLUM ====================
 function createAnatomicalCerebellum() {
   const geometry = new THREE.SphereGeometry(1, 112, 84);
   const positions = geometry.attributes.position;
@@ -547,39 +539,54 @@ function createAnatomicalCerebellum() {
     const ny = v.y;
     const nz = v.z;
 
-    // Smaller still — proportional to a real cerebellum
-    let x = nx * 0.36;
-    let y = ny * 0.19;
-    let z = nz * 0.28;
+    // Rounded, natural cerebellum proportions
+    let x = nx * 0.34;
+    let y = ny * 0.17;
+    let z = nz * 0.25;
 
-    // Clear vermis notch
-    const vermis =
-      Math.exp(-Math.pow(nx * 4.5, 2)) * smoothstep(-0.35, 0.85, ny);
-    y -= 0.038 * vermis;
-    z -= 0.025 * vermis;
+    // Two lateral lobes (wider at sides) + soft vermis
+    const sideMask = smoothstep(0.15, 0.85, Math.abs(nx));
+    x += Math.sign(nx || 1) * 0.025 * sideMask;
 
-    // Fine horizontal folia
-    const foliaPhase = ny * 62.0 + Math.sin(nz * 5.0) * 0.55;
+    // Soft superior vermis notch (incisure) instead of sharp spikes
+    if (ny > 0) {
+      const notch = Math.exp(-Math.pow(nx * 4.2, 2));
+      y -= 0.022 * notch * smoothstep(0.0, 0.9, ny);
+    }
+
+    // Slightly flatter anterior face where it meets the brainstem
+    if (nz > 0.1) {
+      z *= 1.0 - 0.12 * smoothstep(0.1, 0.9, nz);
+    }
+
+    // Gentle, rounded posterior-inferior contour
+    if (ny < 0) {
+      y *= 0.94;
+    }
+
+    // Very fine horizontal folia — subtle surface undulation, not deep ribs
+    const foliaPhase = ny * 36.0 + Math.sin(nz * 4.0 + nx * 1.5) * 0.35;
     const folia = 0.5 + 0.5 * Math.sin(foliaPhase);
-    const ridge = smoothstep(0.22, 0.85, folia);
+    const ridge = smoothstep(0.25, 0.80, folia);
     const groove = Math.pow(1.0 - ridge, 2.0);
 
-    const disp = (ridge - 0.5) * 0.014 - groove * 0.011;
-    x += nx * disp * 0.55;
-    y += ny * disp * 1.35;
-    z += nz * disp * 0.55;
+    const disp = (ridge - 0.5) * 0.004 - groove * 0.003;
+    x += nx * disp * 0.6;
+    y += ny * disp * 1.2;
+    z += nz * disp * 0.6;
 
     positions.setXYZ(i, x, y, z);
-    folds[i] = 0.25 + 0.7 * ridge;
+    // Smooth color striation for folia
+    folds[i] = 0.40 + 0.45 * ridge;
   }
 
   geometry.setAttribute("aFold", new THREE.BufferAttribute(folds, 1));
   geometry.computeVertexNormals();
 
   const mesh = new THREE.Mesh(geometry, cerebellumMat);
-  // Tucked tightly under occipital
-  mesh.position.set(0, -0.38, -0.82);
-  mesh.rotation.x = 0.10;
+    // Moved forward so its anterior surface connects with the brainstem (pons)
+  mesh.position.set(0, -0.50, -0.48);
+  mesh.rotation.x = 0.08;
   return mesh;
 }
 
@@ -589,12 +596,12 @@ proceduralBrainParts.push(cerebellum);
 
 // ==================== ANATOMICAL BRAINSTEM ====================
 function createAnatomicalBrainstem() {
-  const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, -0.36, -0.26),
-    new THREE.Vector3(0, -0.50, -0.16),
-    new THREE.Vector3(0, -0.66, -0.20),
-    new THREE.Vector3(0, -0.82, -0.27),
-    new THREE.Vector3(0, -0.95, -0.32),
+    const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, -0.36, -0.28),
+    new THREE.Vector3(0, -0.50, -0.20),
+    new THREE.Vector3(0, -0.66, -0.24),
+    new THREE.Vector3(0, -0.82, -0.30),
+    new THREE.Vector3(0, -0.95, -0.34),
   ]);
 
   const tubularSegments = 48;
@@ -716,10 +723,10 @@ function brainPoint(rMin, rMax) {
   let z = r * Math.cos(phi) * 1.20;
 
   if (y < -0.44) {
-    if (z < -0.55 && Math.random() > 0.25) {
+    if (z < -0.30 && Math.random() > 0.30) {
       x = (Math.random() - 0.5) * 0.85;
-      y = -0.40 - Math.random() * 0.22;
-      z = -0.74 - Math.random() * 0.28;
+      y = -0.48 - Math.random() * 0.18;
+      z = -0.48 - Math.random() * 0.25;
     } else {
       y = -0.42 + Math.random() * 0.05;
     }
@@ -742,7 +749,6 @@ const fiberPalette = [
   new THREE.Color(0x4dff9e),
 ];
 
-// Neurons — sorted by anatomical region so they appear in waves
 const neuronCount = 1300;
 const neuronPairs = [];
 for (let i = 0; i < neuronCount; i++) {
@@ -790,7 +796,6 @@ const fiberGroups = [];
 const fiberSegmentsMeta = [];
 
 function createFiberGroup(colorHex, count, maxDist, baseOpacity) {
-  // Collect pairs with wave order, sort, then flatten
   const pairs = [];
   for (let i = 0; i < count; i++) {
     const a = brainPoint(0.12, 0.96);
@@ -1092,7 +1097,6 @@ function updateMaterialization(dt) {
     }
   }
 
-  // Converging energy cloud (0 -> 2.9s)
   if (materializeElapsed < 2.9) {
     const cloudProgress = smoothstep(0.0, 2.4, materializeElapsed);
     const arr = cloudGeometry.attributes.position.array;
@@ -1118,7 +1122,6 @@ function updateMaterialization(dt) {
     materializeCloud.visible = false;
   }
 
-  // PHASE 1: Neurons and fibers weave progressively by region (0.3s -> 3.4s)
   const tConnect = smoothstep(0.3, 3.4, materializeElapsed);
   neuronMaterial.opacity = 0.9 * smoothstep(0.3, 1.4, materializeElapsed);
   neuronMaterial.size = 0.03 + 0.025 * tConnect;
@@ -1142,7 +1145,6 @@ function updateMaterialization(dt) {
     smoothstep(2.2, 3.6, materializeElapsed) *
     (0.55 + 0.45 * Math.sin(globalTime * 4.0));
 
-  // PHASE 2: Purple cortex materializes AROUND connectome (2.2s -> 4.4s)
   const tShell = smoothstep(2.2, 4.4, materializeElapsed);
   brainShellMat.uniforms.uMaterialize.value = tShell;
   cerebellumMat.uniforms.uMaterialize.value = smoothstep(
@@ -1157,7 +1159,6 @@ function updateMaterialization(dt) {
   );
   brainGroup.scale.setScalar(0.98 + 0.02 * tShell);
 
-  // PHASE 3: Region markers appear LAST (4.2s -> 5.6s)
   const tRegions = smoothstep(4.2, 5.6, materializeElapsed);
   regionNodes.forEach((node) => {
     if (node.userData.atlasOnly) return;

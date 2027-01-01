@@ -1,9 +1,7 @@
 // neuromap/js/data/brain_regions.js
 // Single source of truth for brain regions.
-// "atlasOnly" regions stay hidden unless a condition in atlas_conditions.js is active.
 
 export const brainRegions = [
-  // ---- Base atlas regions (always visible) ----
   {
     id: "frontal",
     name: "Frontal Lobe",
@@ -36,12 +34,12 @@ export const brainRegions = [
     pos: { x: 0.0, y: 0.06, z: -1.12 },
     provenance: "Estimated",
   },
-  {
+    {
     id: "cerebellum_reg",
     name: "Cerebellum",
     func: "Motor coordination, balance",
     color: 0x88ff88,
-    pos: { x: 0.0, y: -0.40, z: -0.84 },
+    pos: { x: 0.0, y: -0.50, z: -0.48 },
     provenance: "Estimated",
   },
   {
@@ -60,8 +58,6 @@ export const brainRegions = [
     pos: { x: 0.14, y: -0.34, z: -0.18 },
     provenance: "Simulated",
   },
-
-  // ---- Atlas-only regions (hidden by default; shown when their condition is active) ----
   {
     id: "amygdala",
     name: "Amygdala",
